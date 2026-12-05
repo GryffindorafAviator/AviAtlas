@@ -8,16 +8,16 @@ const POLL_MS = 3000;
  * One page of documents, newest first, optionally filtered by collection.
  * Polls every 3 s so processing status stays current. If a page empties (after deletion), steps back one page.
  */
-export function useDocuments(collectionId: string, offset: number, setOffset: (n: number) => void) {
+export function useDocuments(collectionId: string, offset: number, setOffset: (n: number) => void, limit = PAGE_SIZE) {
   const [docs, setDocs] = useState<Doc[]>([]), [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const url = `/documents?limit=${PAGE_SIZE}&offset=${offset}${collectionId ? `&collection_id=${collectionId}` : ''}`;
+  const url = `/documents?limit=${limit}&offset=${offset}${collectionId ? `&collection_id=${collectionId}` : ''}`;
 
   const apply = useCallback((data: { items: Doc[]; total: number }) => {
     setDocs(data.items); setTotal(data.total);
-    if (!data.items.length && offset > 0) setOffset(Math.max(0, offset - PAGE_SIZE));
-  }, [offset, setOffset]);
+    if (!data.items.length && offset > 0) setOffset(Math.max(0, offset - limit));
+  }, [offset, setOffset, limit]);
 
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout>;

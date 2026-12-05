@@ -4,7 +4,7 @@ import { BookOpen, FileText, FolderPlus, Folders, MessagesSquare, RotateCw, Send
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { ApiError, formatNames, request, type Conversation, type Doc } from '@/api';
-import { CreateCollectionDialog } from '@/components/documents/create-collection-dialog';
+import { CollectionNameDialog } from '@/components/documents/collection-name-dialog';
 import { StatusBadge } from '@/components/documents/status-badge';
 import { UploadButton } from '@/components/documents/upload-button';
 import { PageHeader } from '@/components/shared/page-header';
@@ -40,7 +40,7 @@ export function HomePage() {
       <PageHeader title="Home"
         description={loading ? ' ' : [plural(total, 'document'), plural(collections.length, 'collection')].join(' · ')}
         actions={<>
-          <CreateCollectionDialog onCreated={c => { void reloadCollections(); toast.success(`Created “${c.name}”`); }}
+          <CollectionNameDialog onSaved={c => { void reloadCollections(); toast.success(`Created “${c.name}”`); }}
             trigger={<Button variant="outline"><FolderPlus data-icon="inline-start" />New collection</Button>} />
           <UploadButton onUploaded={() => { restart(); void reloadCollections(); }} />
         </>} />
@@ -65,7 +65,7 @@ export function HomePage() {
           <EmptyContent><UploadButton onUploaded={() => { restart(); void reloadCollections(); }} /></EmptyContent>
         </Empty>
       ) : (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <div className="flex min-w-0 flex-col gap-6">
             <ContinueReading known={docs} ready={!loading || !!docs.length} />
             <RecentlyAdded docs={docs.slice(0, RECENT_LIMIT)} loading={loading && !docs.length} />

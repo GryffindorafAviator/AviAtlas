@@ -1,4 +1,4 @@
-export type Doc = { document_id: string; filename: string; title: string | null; status: string; page_count: number | null; chunks_count: number; last_error: string | null; uploaded_at: string; collection_ids?: string[]; source_format?: SourceFormat; text_layer?: string | null; ocr_page_count?: number; needs_reprocess?: boolean; edited_chunks?: number; excluded_chunks?: number; pending_corrections?: number };
+export type Doc = { document_id: string; filename: string; title: string | null; status: string; page_count: number | null; chunks_count: number; last_error: string | null; uploaded_at: string; last_updated_at?: string; parsed_at?: string | null; indexed_at?: string | null; blocks_count?: number; collection_ids?: string[]; source_format?: SourceFormat; text_layer?: string | null; ocr_page_count?: number; needs_reprocess?: boolean; edited_chunks?: number; excluded_chunks?: number; pending_corrections?: number };
 export type SourceFormat = 'pdf' | 'docx' | 'markdown' | 'text';
 export const formatNames: Record<SourceFormat, string> = { pdf: 'PDF', docx: 'DOCX', markdown: 'MD', text: 'TXT' };
 export const UPLOAD_ACCEPT = '.pdf,.docx,.md,.markdown,.txt';
