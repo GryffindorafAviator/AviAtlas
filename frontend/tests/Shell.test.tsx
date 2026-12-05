@@ -22,8 +22,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.documentElement.className = ''; });
 
-it('redirects home to the library and marks the active page', async () => {
-  renderApp('/');
+it('marks the active page in the sidebar', async () => {
+  renderApp('/library');
   await screen.findByText('mechanics.pdf');
   const nav = screen.getByRole('link', { name: 'Library' });
   expect(nav.getAttribute('aria-current')).toBe('page');

@@ -23,6 +23,10 @@ type Props = {
   onOpenSource: (source: Source, page?: number) => void;
   canOpen?: boolean;
   initialQuestion?: string;
+  /** Open this conversation instead of the latest one in scope, when it exists. */
+  initialConversationId?: string;
+  /** Send `initialQuestion` once, in a new conversation, as soon as the conversation list loads. */
+  autoAsk?: boolean;
 };
 
 const segmentLabels: Record<string, string> = { model: 'From the model · not from your documents, verify independently', unlabeled: 'Source not labelled' };
@@ -64,12 +68,12 @@ function AssistantMessage({ message: m, question, fallbackName, canOpen, onOpenS
   </>;
 }
 
-export function Assistant({ scope, title, subtitle, status, disabledNotice, placeholder, suggestions, fallbackName, selection, onClearSelection, onOpenSource, canOpen = true, initialQuestion = '' }: Props) {
+export function Assistant({ scope, title, subtitle, status, disabledNotice, placeholder, suggestions, fallbackName, selection, onClearSelection, onOpenSource, canOpen = true, initialQuestion = '', initialConversationId, autoAsk = false }: Props) {
   const [question, setQuestion] = useState(initialQuestion), [mode, setMode] = useState<AnswerMode>('grounded');
   const [conversations, setConversations] = useState<Conversation[]>([]), [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]), [loadingHistory, setLoadingHistory] = useState(false);
   const [asking, setAsking] = useState(false), [error, setError] = useState('');
-  const bottom = useRef<HTMLDivElement>(null), alive = useRef(true), abort = useRef<AbortController | null>(null), loadToken = useRef(0);
+  const bottom = useRef<HTMLDivElement>(null), alive = useRef(true), abort = useRef<AbortController | null>(null), loadToken = useRef(0), autoAsked = useRef(false);
   const disabled = !!disabledNotice, scopeKey = JSON.stringify(scope);
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; abort.current?.abort(); }; }, []);
@@ -94,7 +98,14 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
     listConversations().then(items => {
       if (!alive.current) return;
       setConversations(items);
-      void open(items[0]?.conversation_id ?? null);
+      if (autoAsk && initialQuestion.trim()) {
+        void open(null);
+        // The ref survives StrictMode's effect replay, so the question is sent once.
+        if (!autoAsked.current) { autoAsked.current = true; void ask(); }
+        return;
+      }
+      const preferred = items.find(c => c.conversation_id === initialConversationId) ?? items[0];
+      void open(preferred?.conversation_id ?? null);
     }).catch(() => { if (alive.current) setError('Couldn’t load conversations.'); });
   }, [scopeKey]);
 

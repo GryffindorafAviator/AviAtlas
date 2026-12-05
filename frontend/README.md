@@ -35,17 +35,18 @@ npm test
 
 | Route | Page |
 |---|---|
+| `/` | Home: ask, continue reading, recent documents, conversations, collections |
 | `/library?collection=` | Documents and collections |
-| `/reader/:documentId?page=&block=` | Reader with document Q&A; `page` or `block` opens at a cited location |
+| `/reader/:documentId?page=&block=&conversation=` | Reader with document Q&A; `page` or `block` opens at a cited location |
 | `/discover?q=&collection=` | Content search (hybrid, semantic, keyword) |
-| `/assistant?q=&collection=` | Conversations across the library or a collection |
+| `/assistant?q=&send=1&conversation=&collection=` | Conversations across the library or a collection; `send=1` asks `q` in a new conversation |
 | `/settings?section=developer&tool=logs` | Appearance; developer tools (retrieval inspector, Q&A logs) |
 
-`/` redirects to the Library until Home is built. Notebook, Connections, and Learning are listed as unavailable.
+Notebook, Connections, and Learning are listed as unavailable.
 
 ## Behaviour
 
 - Upload, then open the document; PDFs can be read before indexing completes. Ready means it can be asked.
 - In the Reader, select text to ask about it; Enter sends, Shift+Enter adds a line. Answers stream; Stop keeps the partial answer.
 - Citations open the cited page (PDF) or block (other formats). Check citations runs model verification of each claim.
-- The theme is saved per browser; System follows the OS setting.
+- The theme and reading positions (Home → Continue reading) are saved in this browser only.

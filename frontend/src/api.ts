@@ -15,11 +15,15 @@ export type Answer = { answer: string; sources: Source[]; mode?: AnswerMode; seg
 export type Scope = { document_ids?: string[]; collection_id?: string };
 export type Selection = { text: string; document_id?: string; page_number?: number };
 export type SearchResponse = { query: string; results: Source[]; document_ids: string[]; skipped_document_ids: string[] };
+/** An HTTP error from the API; `message` is the server's `detail` when it sent one. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError'; }
+}
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, init);
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${response.status}). Try again.`);
+    throw new ApiError(typeof data?.detail === 'string' ? data.detail : `Request failed (${response.status}). Try again.`, response.status);
   }
   return response.status === 204 ? undefined as T : response.json();
 }

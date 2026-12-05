@@ -52,7 +52,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
                 <Telescope />
                 <span className="truncate">Search document content for “{text}”</span>
               </CommandItem>
-              <CommandItem value={`ask-assistant ${text}`} onSelect={() => go(`/assistant?q=${encodeURIComponent(text)}`)}>
+              <CommandItem value={`ask-assistant ${text}`} onSelect={() => go(`/assistant?q=${encodeURIComponent(text)}&send=1`)}>
                 <MessagesSquare />
                 <span className="truncate">Ask the assistant “{text}”</span>
               </CommandItem>

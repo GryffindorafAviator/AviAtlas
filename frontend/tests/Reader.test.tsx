@@ -242,3 +242,13 @@ it('a document being reprocessed keeps answering from its previous index', async
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
   expect(screen.getByText('Reprocessing · still answerable')).toBeTruthy();
 });
+
+it('reports the PDF position as pages change', async () => {
+  vi.stubGlobal('fetch', chatServer({}).fetcher);
+  const onPosition = vi.fn();
+  const user = userEvent.setup();
+  render(<Reader doc={doc} initialPage={4} onPosition={onPosition}/>);
+  await waitFor(() => expect(onPosition).toHaveBeenLastCalledWith(4, 10));
+  await user.click(screen.getByRole('button', { name: 'Next page' }));
+  expect(onPosition).toHaveBeenLastCalledWith(5, 10);
+});

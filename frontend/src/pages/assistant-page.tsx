@@ -24,7 +24,14 @@ function useScopeTotal(collectionId: string) {
 export function AssistantPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const collectionId = params.get('collection') ?? '', question = params.get('q') ?? '';
+  const collectionId = params.get('collection') ?? '';
+  // A question from Home or the command menu is read once, then removed so a reload doesn't send it again.
+  const [arrival] = useState(() => ({ question: params.get('q') ?? '', send: params.get('send') === '1', conversation: params.get('conversation') ?? undefined }));
+  useEffect(() => {
+    if (!params.has('q') && !params.has('send') && !params.has('conversation')) return;
+    const next = new URLSearchParams(params); next.delete('q'); next.delete('send'); next.delete('conversation');
+    setParams(next, { replace: true });
+  }, []);
   const { collections } = useCollections();
   const total = useScopeTotal(collectionId);
   const active = collections.find(c => c.collection_id === collectionId);
@@ -39,7 +46,7 @@ export function AssistantPage() {
           disabledNotice={total === 0 ? 'There are no documents in this scope yet. Upload one in the Library.' : undefined}
           placeholder={`What would you like to know from ${scopeName}?`}
           suggestions={['Which themes do these documents share?', 'Which documents mention the same concepts?']}
-          initialQuestion={question}
+          initialQuestion={arrival.question} autoAsk={arrival.send} initialConversationId={arrival.conversation}
           onOpenSource={(source, page) => { const href = sourceHref(source, page); if (href) navigate(href); }} />
       </div>
     </div>

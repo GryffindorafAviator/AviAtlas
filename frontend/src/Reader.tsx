@@ -49,7 +49,11 @@ function TextView({ doc, focus, box, onSelect }: { doc: Doc; focus: string[]; bo
   </div>;
 }
 
-export function Reader({ doc, initialPage = 1, initialBlock }: { doc: Doc; initialPage?: number; initialBlock?: string }) {
+export function Reader({ doc, initialPage = 1, initialBlock, initialConversationId, onPosition }: {
+  doc: Doc; initialPage?: number; initialBlock?: string; initialConversationId?: string;
+  /** Called with the current PDF page and page count whenever either changes. */
+  onPosition?: (page: number, pages: number) => void;
+}) {
   const isPdf = (doc.source_format ?? 'pdf') === 'pdf';
   const [page, setPage] = useState(initialPage), [pages, setPages] = useState(0), [scale, setScale] = useState(1);
   const [width, setWidth] = useState(600), [selection, setSelection] = useState<Selection | null>(null);
@@ -63,6 +67,7 @@ export function Reader({ doc, initialPage = 1, initialBlock }: { doc: Doc; initi
     return () => observer.disconnect();
   }, [isPdf, view]);
   useEffect(() => { if (pages && page > pages) setPage(pages); }, [pages, page]);
+  useEffect(() => { if (isPdf && pages && page <= pages) onPosition?.(page, pages); }, [isPdf, page, pages]);
   const jump = (p: number) => { if (pages) setPage(Math.max(1, Math.min(pages, p))); };
   function captureSelection() {
     const text = selectedText(box.current);
@@ -103,6 +108,7 @@ export function Reader({ doc, initialPage = 1, initialBlock }: { doc: Doc; initi
       placeholder="What would you like to know about this document?"
       suggestions={['What are the main questions this document discusses?', 'What method does it propose?']}
       fallbackName={doc.filename}
+      initialConversationId={initialConversationId}
       selection={selection} onClearSelection={() => setSelection(null)}
       onOpenSource={openSource} canOpen={isPdf ? !!pages : true}
     />

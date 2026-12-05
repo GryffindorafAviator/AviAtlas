@@ -9,6 +9,11 @@ Phase 1, foundation:
 - Stack: React 19, Tailwind v4, shadcn/ui (Radix), React Router, Lucide, self-hosted Geist and JetBrains Mono. Retro cassette theme removed. Node.js 22.22+.
 - Known: the two backend no-evidence answers are still Chinese (`services/qa.py`).
 
+Phase 2, Home:
+- Ask your library (or a collection) from Home; the question is sent in a new conversation.
+- Continue reading from where you left off (saved in this browser; deleted documents are dropped), recently added documents with processing status, recent conversations that reopen in place, collections with counts.
+- Upload and new-collection quick actions with toasts. No notes section: there is no notes backend yet.
+
 ## M7 — Citation verification
 
 - Every answer gets local checks: uncited sentences, unknown citation numbers, numbers absent from the cited text (自动检查).
