@@ -47,7 +47,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 async function openChunks() {
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
-  await user.click(screen.getByRole('tab', { name: /分块 · 1 条待处理/ }));
+  await user.click(screen.getByRole('tab', { name: /Chunks · 1 to review/ }));
   await screen.findByText('Rotation text');
   return user;
 }
@@ -55,50 +55,50 @@ const card = (text: string) => screen.getByText(text).closest('li')!;
 
 it('edits, excludes, and restores a chunk', async () => {
   const user = await openChunks();
-  expect(within(card('Heat ftxt')).getByText('表格 1/2')).toBeTruthy();
-  await user.click(within(card('Rotation text')).getByRole('button', { name: '编辑' }));
-  const box = screen.getByRole('textbox', { name: '分块内容' });
+  expect(within(card('Heat ftxt')).getByText('Table 1/2')).toBeTruthy();
+  await user.click(within(card('Rotation text')).getByRole('button', { name: 'Edit' }));
+  const box = screen.getByRole('textbox', { name: 'Chunk text' });
   await user.clear(box); await user.type(box, 'Rotation, fixed');
-  await user.click(screen.getByRole('button', { name: '保存' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Rotation, fixed')).toBeTruthy();
   expect(calls.find(c => c.method === 'PATCH')).toMatchObject({ url: '/api/v1/documents/d1/chunks/c1', body: { text: 'Rotation, fixed' } });
-  expect(within(card('Rotation, fixed')).getByText('已编辑')).toBeTruthy();
-  await user.click(within(card('Rotation, fixed')).getByRole('button', { name: '排除' }));
-  expect(await within(card('Rotation, fixed')).findByText('已排除')).toBeTruthy();
+  expect(within(card('Rotation, fixed')).getByText('Edited')).toBeTruthy();
+  await user.click(within(card('Rotation, fixed')).getByRole('button', { name: 'Exclude' }));
+  expect(await within(card('Rotation, fixed')).findByText('Excluded')).toBeTruthy();
   expect(calls.filter(c => c.method === 'PATCH').at(-1)!.body).toEqual({ excluded: true });
-  await user.click(screen.getByRole('button', { name: '已排除 1' }));
+  await user.click(screen.getByRole('button', { name: 'Excluded 1' }));
   expect(screen.queryByText('Heat ftxt')).toBeNull();
-  await user.click(screen.getByRole('button', { name: '全部 2' }));
-  await user.click(within(card('Rotation, fixed')).getByRole('button', { name: '恢复原文' }));
+  await user.click(screen.getByRole('button', { name: 'All 2' }));
+  await user.click(within(card('Rotation, fixed')).getByRole('button', { name: 'Restore original' }));
   expect(await screen.findByText('Rotation text')).toBeTruthy();
   expect(calls.filter(c => c.method === 'PATCH').at(-1)!.body).toEqual({ text: null });
 });
 
 it('applies an orphaned correction to a suggested chunk, or discards it', async () => {
   const user = await openChunks();
-  const orphans = screen.getByRole('region', { name: '待处理的更正' });
+  const orphans = screen.getByRole('region', { name: 'Corrections to review' });
   expect(within(orphans).getByText('My fixed heat text')).toBeTruthy();
-  expect(within(orphans).getByText(/第 7 页 · § Heat/)).toBeTruthy();
-  await user.click(within(orphans).getByRole('button', { name: '应用到这一块' }));
+  expect(within(orphans).getByText(/p\. 7 · § Heat/)).toBeTruthy();
+  await user.click(within(orphans).getByRole('button', { name: 'Apply to this chunk' }));
   expect(calls.find(c => c.url.endsWith('/attach'))!.body).toEqual({ chunk_id: 'c2' });
   expect(await screen.findByText('My fixed heat text')).toBeTruthy();
-  expect(screen.queryByRole('region', { name: '待处理的更正' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Corrections to review' })).toBeNull();
 });
 
 it('discarding asks first, and locating a chunk jumps to its page', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = await openChunks();
-  await user.click(screen.getByRole('button', { name: '放弃这条更正' }));
+  await user.click(screen.getByRole('button', { name: 'Discard correction' }));
   expect(calls.some(c => c.method === 'DELETE' && c.url.endsWith('/corrections/k1'))).toBe(true);
-  await user.click(within(card('Heat ftxt')).getByRole('button', { name: /定位原文/ }));
+  await user.click(within(card('Heat ftxt')).getByRole('button', { name: 'Show in document' }));
   expect(await screen.findByText('PDF page 7')).toBeTruthy();
 });
 
 it('edits are disabled while the document is reprocessing', async () => {
   const user = userEvent.setup();
   render(<Reader doc={{ ...doc, status: 'parsing' }}/>);
-  await user.click(screen.getByRole('tab', { name: /分块/ }));
+  await user.click(screen.getByRole('tab', { name: /Chunks/ }));
   await screen.findByText('Rotation text');
-  expect(screen.getByText('文档处理中，完成后才能编辑分块。')).toBeTruthy();
-  expect((within(card('Rotation text')).getByRole('button', { name: '编辑' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText('Chunks can be edited once processing finishes.')).toBeTruthy();
+  expect((within(card('Rotation text')).getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
 });

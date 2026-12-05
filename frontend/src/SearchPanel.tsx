@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { plural } from '@/lib/format';
 import { methodNames, postJson, sourcePage, type RetrievalMethod, type Scope, type SearchResponse, type Source } from './api';
 import { ScoreBadges } from './ScoreBadges';
 
 const excerpt = (text: string, limit = 320) => text.length > limit ? `${text.slice(0, limit)}…` : text;
 
-export function SearchPanel({ scope, scopeName, onOpen }: { scope: Scope; scopeName: string; onOpen: (source: Source, page?: number) => void }) {
-  const [query, setQuery] = useState(''), [data, setData] = useState<(SearchResponse & { method: RetrievalMethod }) | null>(null);
+export function SearchPanel({ scope, scopeName, onOpen, initialQuery = '' }: { scope: Scope; scopeName: string; onOpen: (source: Source, page?: number) => void; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery), [data, setData] = useState<(SearchResponse & { method: RetrievalMethod }) | null>(null);
   const [searching, setSearching] = useState(false), [error, setError] = useState('');
   const [method, setMethod] = useState<RetrievalMethod>('hybrid');
+  const form = useRef<HTMLFormElement>(null);
+  // A query arriving in the URL (from the command menu) runs once on mount.
+  useEffect(() => { if (initialQuery.trim()) form.current?.requestSubmit(); }, []);
   async function search(event: React.FormEvent) {
     event.preventDefault();
     if (!query.trim() || searching) return;
@@ -16,26 +20,26 @@ export function SearchPanel({ scope, scopeName, onOpen }: { scope: Scope; scopeN
     catch (e) { setError((e as Error).message); }
     finally { setSearching(false); }
   }
-  return <section className="search-panel" aria-label="搜索文档内容">
-    <form className="search-form" onSubmit={search} role="search">
-      <label className="sr-only" htmlFor="search-query">搜索内容</label>
-      <input id="search-query" className="input" value={query} onChange={e => setQuery(e.target.value)} placeholder={`在「${scopeName}」中搜索概念、术语或句子`} maxLength={1000}/>
-      <label className="sr-only" htmlFor="search-method">检索方式</label>
+  return <section className="search-panel" aria-label="Search document content">
+    <form ref={form} className="search-form" onSubmit={search} role="search">
+      <label className="sr-only" htmlFor="search-query">Search content</label>
+      <input id="search-query" className="input" value={query} onChange={e => setQuery(e.target.value)} placeholder={`Search ${scopeName} for a concept, term, or sentence`} maxLength={1000}/>
+      <label className="sr-only" htmlFor="search-method">Retrieval method</label>
       <select id="search-method" value={method} onChange={e => setMethod(e.target.value as RetrievalMethod)}>{(Object.keys(methodNames) as RetrievalMethod[]).map(m => <option key={m} value={m}>{methodNames[m]}</option>)}</select>
-      <button className="btn btn-ok" disabled={searching || !query.trim()}>{searching ? '搜索中…' : '搜索'}</button>
+      <button className="btn btn-ok" disabled={searching || !query.trim()}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
     {error && <p className="error" role="alert">{error}</p>}
     {data && <>
-      <div className="library-toolbar"><span>“{data.query}” · {data.results.length} 条结果 · {data.document_ids.length} 份文档</span><span>{methodNames[data.method]}{data.method === 'hybrid' ? ' · 语义与关键词融合排序' : ''}</span></div>
-      {!!data.skipped_document_ids.length && <p className="notice">有 {data.skipped_document_ids.length} 份文档尚未处理完成，未参与搜索。</p>}
-      {!data.results.length ? <div className="panel-inset empty"><h3>没有找到相关内容</h3><p>{data.document_ids.length ? '换一种说法，或扩大搜索范围。' : '范围内还没有处理完成的文档。'}</p></div>
+      <div className="library-toolbar"><span>“{data.query}” · {plural(data.results.length, 'result')} · {plural(data.document_ids.length, 'document')}</span><span>{methodNames[data.method]}{data.method === 'hybrid' ? ' · semantic and keyword results fused' : ''}</span></div>
+      {!!data.skipped_document_ids.length && <p className="notice">Skipped {plural(data.skipped_document_ids.length, 'document')} still processing.</p>}
+      {!data.results.length ? <div className="panel-inset empty"><h3>No matching passages</h3><p>{data.document_ids.length ? 'Try different wording or a wider scope.' : 'No documents in this scope have finished processing.'}</p></div>
         : <ol className="search-results">{data.results.map(r => {
           const p = sourcePage(r);
           return <li className="panel-inset search-hit" key={r.chunk_id}>
-            <div className="search-hit-meta"><span className="source-number">{r.rank}</span><span className="source-name">{r.document_name || '文档'}</span><span>{p ? `第 ${p} 页` : '无页码'}</span></div>
+            <div className="search-hit-meta"><span className="source-number">{r.rank}</span><span className="source-name">{r.document_name || 'Document'}</span><span>{p ? `p. ${p}` : 'No page'}</span></div>
             <p>{excerpt(r.content)}</p>
             <ScoreBadges source={r}/>
-            <button className="btn text-button" onClick={() => onOpen(r, p)}>打开原文{p ? `第 ${p} 页` : ''} ↗</button>
+            <button className="btn text-button" onClick={() => onOpen(r, p)}>{p ? `Open page ${p}` : 'Open document'}</button>
           </li>;
         })}</ol>}
     </>}

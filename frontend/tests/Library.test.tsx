@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App } from '../src/main';
+import { renderApp } from './render';
 import type { Collection, Doc } from '../src/api';
 import { sse, turn } from './chatServer';
 vi.mock('../src/Reader', () => ({ Reader: ({ doc, initialPage }: { doc: Doc; initialPage: number }) => <div>Reader {doc.filename} page {initialPage}</div> }));
@@ -19,6 +19,7 @@ beforeEach(() => {
     calls.push({ url, body: options?.body ? JSON.parse(options.body as string) : undefined });
     if (url === '/api/v1/collections') return json({ items: [group] });
     if (url.startsWith('/api/v1/documents?')) return json({ items: [listed], total: 1 });
+    if (url === '/api/v1/documents/d1') return json(listed);
     if (url === '/api/v1/documents/d2') return json(unlisted);
     if (url === '/api/v1/search') return json({ query: 'rotation', document_ids: ['d1', 'd2'], skipped_document_ids: ['d3'], results: [
       { chunk_id: 'k1', document_id: 'd2', document_name: 'other.pdf', content: 'Rotation evidence', page_range: [7, 7], provenance: [{ page_number: 7 }], score: .0325, rank: 1, retrieval_method: 'hybrid',
@@ -39,59 +40,53 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('searches the library and opens a result from another page of the list at its page', async () => {
   const user = userEvent.setup();
-  render(<App/>);
+  renderApp('/library');
   await screen.findByText('listed.pdf');
-  await user.click(screen.getByRole('tab', { name: '搜索' }));
-  await user.type(screen.getByRole('textbox', { name: '搜索内容' }), 'rotation{Enter}');
+  await user.click(screen.getByRole('link', { name: 'Discover' }));
+  await user.type(screen.getByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
   await screen.findByText('Rotation evidence');
   expect(calls.find(c => c.url === '/api/v1/search')!.body).toEqual({ query: 'rotation', top_k: 10, method: 'hybrid' });
-  expect(screen.getByText('语义 #2 · 0.810')).toBeTruthy();
-  expect(screen.getByText('关键词 #1 · 7.25')).toBeTruthy();
-  expect(screen.getByText('命中词：rotation')).toBeTruthy();
-  expect(screen.getByText(/1 份文档尚未处理完成/)).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /打开原文第 7 页/ }));
+  expect(screen.getByText('Semantic #2 · 0.810')).toBeTruthy();
+  expect(screen.getByText('Keyword #1 · 7.25')).toBeTruthy();
+  expect(screen.getByText('Matched: rotation')).toBeTruthy();
+  expect(screen.getByText('Skipped 1 document still processing.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Open page 7' }));
   expect(await screen.findByText('Reader other.pdf page 7')).toBeTruthy();
 });
 it('asks within the active collection and opens cited sources', async () => {
   const user = userEvent.setup();
-  render(<App/>);
-  await user.click(await screen.findByRole('button', { name: /Physics/ }));
-  await user.click(screen.getByRole('tab', { name: '问答' }));
-  expect(screen.getByText('范围：Physics')).toBeTruthy();
-  await user.type(screen.getByRole('textbox', { name: '问题' }), 'What links these?{Enter}');
+  renderApp('/assistant?collection=c1');
+  expect(await screen.findByRole('heading', { name: 'Ask “Physics”' })).toBeTruthy();
+  await user.type(screen.getByRole('textbox', { name: 'Question' }), 'What links these?{Enter}');
   await screen.findByText('Library answer [1].');
   expect(calls.find(c => c.url === '/api/v1/conversations' && c.body)!.body).toEqual({ collection_id: 'c1' });
   expect(calls.find(c => c.url.endsWith('/messages'))!.body).toEqual({ question: 'What links these?', mode: 'grounded', top_k: 5 });
-  await user.click(screen.getByRole('button', { name: /查看第 5 页/ }));
+  await user.click(screen.getByRole('button', { name: 'Open page 5' }));
   expect(await screen.findByText('Reader listed.pdf page 5')).toBeTruthy();
 });
 
 it('sends the chosen retrieval method', async () => {
   const user = userEvent.setup();
-  render(<App/>);
-  await screen.findByText('listed.pdf');
-  await user.click(screen.getByRole('tab', { name: '搜索' }));
-  await user.selectOptions(screen.getByLabelText('检索方式'), 'bm25');
-  await user.type(screen.getByRole('textbox', { name: '搜索内容' }), 'rotation{Enter}');
+  renderApp('/discover');
+  await user.selectOptions(screen.getByLabelText('Retrieval method'), 'bm25');
+  await user.type(screen.getByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
   await screen.findByText('Rotation evidence');
   expect(calls.find(c => c.url === '/api/v1/search')!.body).toMatchObject({ method: 'bm25' });
-  expect(screen.getByText('关键词检索', { selector: 'span' })).toBeTruthy();
+  expect(screen.getByText('Keyword', { selector: 'span' })).toBeTruthy();
 });
 it('the retrieval inspector shows terms, timings, every candidate list, and overlap', async () => {
   const user = userEvent.setup();
-  render(<App/>);
-  await screen.findByText('listed.pdf');
-  await user.click(screen.getByRole('tab', { name: '检索调试' }));
-  await user.type(screen.getByRole('textbox', { name: '调试查询' }), 'euler{Enter}');
-  const dense = await screen.findByRole('region', { name: '语义候选' });
+  renderApp('/settings?section=developer');
+  await user.type(await screen.findByRole('textbox', { name: 'Query' }), 'euler{Enter}');
+  const dense = await screen.findByRole('region', { name: 'Semantic candidates' });
   expect(screen.getByText('angles')).toBeTruthy();
-  expect(screen.getByText('总耗时 12.4')).toBeTruthy();
-  expect(screen.getByText('RRF k：60')).toBeTruthy();
+  expect(screen.getByText('Total 12.4')).toBeTruthy();
+  expect(screen.getByText('RRF k: 60')).toBeTruthy();
   expect(within(dense).getAllByRole('listitem')).toHaveLength(2);
-  expect(within(screen.getByRole('region', { name: '关键词候选' })).getAllByRole('listitem')).toHaveLength(1);
-  expect(within(screen.getByRole('region', { name: 'RRF 融合结果' })).getByText('融合 · 0.0328')).toBeTruthy();
-  expect(within(dense).getAllByText('两路命中')).toHaveLength(1);
-  await user.click(within(dense).getAllByRole('button', { name: /打开/ })[1]);
+  expect(within(screen.getByRole('region', { name: 'Keyword candidates' })).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(screen.getByRole('region', { name: 'Fused (RRF)' })).getByText('Fused · 0.0328')).toBeTruthy();
+  expect(within(dense).getAllByText('In both')).toHaveLength(1);
+  await user.click(within(dense).getAllByRole('button', { name: 'Open' })[1]);
   expect(await screen.findByText('Reader listed.pdf page 3')).toBeTruthy();
 });
 
@@ -107,22 +102,22 @@ it('shows formats, OCR pages, and offers reprocessing for documents from the old
   }));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = userEvent.setup();
-  render(<App/>);
+  renderApp();
   const card = (await screen.findByText('scan.pdf')).closest('article')!;
-  expect(within(card).getByText('OCR 12 页')).toBeTruthy();
-  expect(within(card).getByText(/旧版分块/)).toBeTruthy();
+  expect(within(card).getByText('OCR · 12 pages')).toBeTruthy();
+  expect(within(card).getByText(/older chunker/)).toBeTruthy();
   const md = screen.getByText('notes.md').closest('article')!;
   expect(within(md).getByText('MD')).toBeTruthy();
-  expect(within(md).queryByRole('button', { name: '重新处理' })).toBeNull();
-  await user.click(within(card).getByRole('button', { name: '重新处理' }));
+  expect(within(md).queryByRole('button', { name: 'Reprocess' })).toBeNull();
+  await user.click(within(card).getByRole('button', { name: 'Reprocess' }));
   expect(calls.some(c => c.url === '/api/v1/documents/d9/process')).toBe(true);
 });
 it('rejects unsupported files before uploading', async () => {
   const user = userEvent.setup({ applyAccept: false });
-  render(<App/>);
+  renderApp();
   await screen.findByText('listed.pdf');
   await user.upload(document.querySelector('input[type=file]') as HTMLInputElement, new File(['x'], 'slides.pptx'));
-  expect((await screen.findByRole('alert')).textContent).toContain('支持 PDF、DOCX');
+  expect((await screen.findByRole('alert')).textContent).toContain('Supported formats: PDF, DOCX');
   expect(calls.some(c => c.url.startsWith('/api/v1/documents/upload'))).toBe(false);
   expect(document.querySelector('input[type=file]')!.getAttribute('accept')).toBe('.pdf,.docx,.md,.markdown,.txt');
 });
@@ -134,6 +129,7 @@ it('browses Q&A logs, expands an entry, filters, and clears', async () => {
     calls.push({ url, body: options?.method });
     if (url === '/api/v1/collections') return json({ items: [] });
     if (url.startsWith('/api/v1/documents?')) return json({ items: [listed], total: 1 });
+    if (url === '/api/v1/documents/d1') return json(listed);
     if (url === '/api/v1/logs?limit=50&offset=0') return json({ items: [entry, failed], total: 2 });
     if (url === '/api/v1/logs?limit=50&offset=0&status=failed') return json({ items: [failed], total: 1 });
     if (url === '/api/v1/logs/l1') return json({ ...entry, search_query: 'standalone torque', scope: {}, document_ids: ['d1'], skipped_document_ids: [], answer: 'Torque is r × F [1].', segments: [], invalid_citations: [3],
@@ -143,21 +139,20 @@ it('browses Q&A logs, expands an entry, filters, and clears', async () => {
   }));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = userEvent.setup();
-  render(<App/>);
-  await screen.findByText('listed.pdf');
-  await user.click(screen.getByRole('tab', { name: '问答日志' }));
+  renderApp('/settings?section=developer&tool=logs');
   await user.click(await screen.findByRole('button', { name: /And torque\?/ }));
   expect(await screen.findByText('standalone torque')).toBeTruthy();
-  expect(screen.getByText('检索 40 ms · 首字 900 ms · 总计 2.4 s')).toBeTruthy();
+  expect(screen.getByText('Retrieval 40 ms · First token 900 ms · Total 2.4 s')).toBeTruthy();
   expect(screen.getByText('[3]')).toBeTruthy();
-  expect(screen.getByText('关键词 #1 · 3.00')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /打开原文/ }));
+  expect(screen.getByText('Keyword #1 · 3.00')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Open document' }));
   expect(await screen.findByText('Reader listed.pdf page 4')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /返回图书馆/ }));
-  await user.click(screen.getByRole('tab', { name: '问答日志' }));
-  await user.selectOptions(await screen.findByLabelText('状态'), 'failed');
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await user.click(screen.getByRole('tab', { name: 'Developer tools' }));
+  await user.click(screen.getByRole('tab', { name: 'Q&A logs' }));
+  await user.selectOptions(await screen.findByLabelText('Status'), 'failed');
   expect(await screen.findByText('Broken?')).toBeTruthy();
   expect(screen.queryByText('And torque?')).toBeNull();
-  await user.click(screen.getByRole('button', { name: '清空日志' }));
+  await user.click(screen.getByRole('button', { name: 'Clear logs' }));
   expect(calls.some(c => c.url === '/api/v1/logs' && c.body === 'DELETE')).toBe(true);
 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { plural } from '@/lib/format';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ScoreBadges } from './ScoreBadges';
@@ -21,10 +22,15 @@ type Props = {
   onClearSelection?: () => void;
   onOpenSource: (source: Source, page?: number) => void;
   canOpen?: boolean;
+  initialQuestion?: string;
+  /** Open this conversation instead of the latest one in scope, when it exists. */
+  initialConversationId?: string;
+  /** Send `initialQuestion` once, in a new conversation, as soon as the conversation list loads. */
+  autoAsk?: boolean;
 };
 
-const segmentLabels: Record<string, string> = { model: '模型补充 · 非文档内容，请自行核实', unlabeled: '未区分来源' };
-const markdown = (text: string) => <Markdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span>{alt || '图片'}</span> }}>{text}</Markdown>;
+const segmentLabels: Record<string, string> = { model: 'From the model · not from your documents, verify independently', unlabeled: 'Source not labelled' };
+const markdown = (text: string) => <Markdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span>{alt || 'image'}</span> }}>{text}</Markdown>;
 
 function segmentsOf(m: Message): Segment[] {
   if (m.status === 'streaming') return splitSegments(m.content, m.mode ?? 'grounded');
@@ -37,7 +43,7 @@ function AnswerBody({ message }: { message: Message }) {
     {segmentsOf(message).map((s, i) => s.source_type === 'library'
       ? <div key={i}>{markdown(s.text)}</div>
       : <section key={i} className={`segment segment-${s.source_type}`}><div className="segment-label">{segmentLabels[s.source_type]}</div>{markdown(s.text)}</section>)}
-    {!!message.invalid_citations?.length && <p className="notice citation-warning">回答引用了不存在的来源编号：{message.invalid_citations.map(n => `[${n}]`).join(' ')}</p>}
+    {!!message.invalid_citations?.length && <p className="notice citation-warning">The answer cites sources that do not exist: {message.invalid_citations.map(n => `[${n}]`).join(' ')}</p>}
   </div>;
 }
 
@@ -45,29 +51,29 @@ function AssistantMessage({ message: m, question, fallbackName, canOpen, onOpenS
   const sources = m.sources ?? [];
   const rewritten = m.search_query && question && !m.search_query.startsWith(question.content);
   return <>
-    <div className="answer-label">✧ AVIATLAS{m.mode === 'open' ? ' · 允许模型补充' : ''}</div>
-    {rewritten && <p className="search-query">检索：{m.search_query}</p>}
-    {m.status === 'streaming' && !m.content && <p className="thinking">✧ {m.search_query ? '正在生成回答…' : '正在检索文档…'}</p>}
+    <div className="answer-label">AviAtlas{m.mode === 'open' ? ' · model knowledge allowed' : ''}</div>
+    {rewritten && <p className="search-query">Searched: {m.search_query}</p>}
+    {m.status === 'streaming' && !m.content && <p className="thinking">{m.search_query ? 'Writing the answer…' : 'Searching documents…'}</p>}
     <AnswerBody message={m}/>
     {m.status !== 'streaming' && <LocalChecks checks={m.checks ?? []}/>}
-    {m.status === 'stopped' && <p className="notice">已停止生成。</p>}
-    {m.status === 'failed' && <p className="error">回答失败：{m.error || '请重试。'}</p>}
-    {!!m.skipped_document_ids?.length && <p className="notice">有 {m.skipped_document_ids.length} 份文档尚未处理完成，未参与检索。</p>}
-    {!!m.removed_source_count && <p className="notice">{m.removed_source_count} 条来源所在的文档已删除。</p>}
-    {!!sources.length && <div className="sources"><div className="eyebrow">原文依据 · {sources.length}</div>{sources.map((s, index) => {
+    {m.status === 'stopped' && <p className="notice">Stopped.</p>}
+    {m.status === 'failed' && <p className="error">Answer failed: {m.error || 'Try again.'}</p>}
+    {!!m.skipped_document_ids?.length && <p className="notice">Skipped {plural(m.skipped_document_ids.length, 'document')} still processing.</p>}
+    {!!m.removed_source_count && <p className="notice">{plural(m.removed_source_count, 'source')} came from deleted documents.</p>}
+    {!!sources.length && <div className="sources"><div className="eyebrow">Sources · {sources.length}</div>{sources.map((s, index) => {
       const p = sourcePage(s);
-      return <details className="panel-inset" key={`${s.chunk_id}-${index}`}><summary><span className="source-number">{s.citation ?? index + 1}</span><span className="source-name">{s.document_name || fallbackName || '文档'}</span><span>{p ? `第 ${p} 页` : '无页码'}</span></summary>{s.section_title && <p className="source-section">§ {s.section_title}</p>}<p>{s.content}</p><ScoreBadges source={s}/>{p ? <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s, p)}>查看第 {p} 页 ↗</button> : !!s.block_ids?.length && <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s)}>定位原文 ↗</button>}</details>;
+      return <details className="panel-inset" key={`${s.chunk_id}-${index}`}><summary><span className="source-number">{s.citation ?? index + 1}</span><span className="source-name">{s.document_name || fallbackName || 'Document'}</span><span>{p ? `p. ${p}` : 'No page'}</span></summary>{s.section_title && <p className="source-section">§ {s.section_title}</p>}<p>{s.content}</p><ScoreBadges source={s}/>{p ? <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s, p)}>Open page {p}</button> : !!s.block_ids?.length && <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s)}>Show in document</button>}</details>;
     })}</div>}
     {conversationId && ['complete', 'stopped'].includes(m.status) && !!m.content && !!sources.length && <VerificationPanel key={m.message_id} conversationId={conversationId} message={m} onOpenSource={onOpenSource} canOpen={canOpen}/>}
   </>;
 }
 
-export function Assistant({ scope, title, subtitle, status, disabledNotice, placeholder, suggestions, fallbackName, selection, onClearSelection, onOpenSource, canOpen = true }: Props) {
-  const [question, setQuestion] = useState(''), [mode, setMode] = useState<AnswerMode>('grounded');
+export function Assistant({ scope, title, subtitle, status, disabledNotice, placeholder, suggestions, fallbackName, selection, onClearSelection, onOpenSource, canOpen = true, initialQuestion = '', initialConversationId, autoAsk = false }: Props) {
+  const [question, setQuestion] = useState(initialQuestion), [mode, setMode] = useState<AnswerMode>('grounded');
   const [conversations, setConversations] = useState<Conversation[]>([]), [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]), [loadingHistory, setLoadingHistory] = useState(false);
   const [asking, setAsking] = useState(false), [error, setError] = useState('');
-  const bottom = useRef<HTMLDivElement>(null), alive = useRef(true), abort = useRef<AbortController | null>(null), loadToken = useRef(0);
+  const bottom = useRef<HTMLDivElement>(null), alive = useRef(true), abort = useRef<AbortController | null>(null), loadToken = useRef(0), autoAsked = useRef(false);
   const disabled = !!disabledNotice, scopeKey = JSON.stringify(scope);
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; abort.current?.abort(); }; }, []);
@@ -92,8 +98,15 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
     listConversations().then(items => {
       if (!alive.current) return;
       setConversations(items);
-      void open(items[0]?.conversation_id ?? null);
-    }).catch(() => { if (alive.current) setError('无法加载对话记录。'); });
+      if (autoAsk && initialQuestion.trim()) {
+        void open(null);
+        // The ref survives StrictMode's effect replay, so the question is sent once.
+        if (!autoAsked.current) { autoAsked.current = true; void ask(); }
+        return;
+      }
+      const preferred = items.find(c => c.conversation_id === initialConversationId) ?? items[0];
+      void open(preferred?.conversation_id ?? null);
+    }).catch(() => { if (alive.current) setError('Couldn’t load conversations.'); });
   }, [scopeKey]);
 
   const patch = (id: string, change: (m: Message) => Message) =>
@@ -144,7 +157,7 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
   }
 
   async function remove() {
-    if (!activeId || !window.confirm('删除这段对话？删除后无法恢复。')) return;
+    if (!activeId || !window.confirm('Delete this conversation? This can’t be undone.')) return;
     try {
       await request(`/conversations/${activeId}`, { method: 'DELETE' });
       const rest = conversations.filter(c => c.conversation_id !== activeId);
@@ -156,21 +169,21 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
   return <aside className="assistant">
     <div className="assistant-title"><div><h2>{title}</h2><p>{subtitle}</p></div>{status}</div>
     <div className="conversation-bar">
-      <label className="sr-only" htmlFor="conversation-select">对话</label>
+      <label className="sr-only" htmlFor="conversation-select">Conversation</label>
       <select id="conversation-select" value={activeId ?? ''} disabled={asking} onChange={e => void open(e.target.value || null)}>
-        {!activeId && <option value="">新对话</option>}
-        {conversations.map(c => <option key={c.conversation_id} value={c.conversation_id}>{c.title || '未命名对话'}</option>)}
+        {!activeId && <option value="">New conversation</option>}
+        {conversations.map(c => <option key={c.conversation_id} value={c.conversation_id}>{c.title || 'Untitled conversation'}</option>)}
       </select>
-      <button type="button" className="btn" disabled={asking || !activeId} onClick={() => void open(null)}>新对话</button>
-      <button type="button" className="btn btn-warn" disabled={asking || !activeId} onClick={() => void remove()} aria-label="删除对话">删除</button>
+      <button type="button" className="btn" disabled={asking || !activeId} onClick={() => void open(null)}>New conversation</button>
+      <button type="button" className="btn btn-warn" disabled={asking || !activeId} onClick={() => void remove()} aria-label="Delete conversation">Delete</button>
     </div>
-    <div className="mode-toggle" role="group" aria-label="回答方式">
-      <button type="button" className={`btn ${mode === 'grounded' ? 'is-active' : ''}`} aria-pressed={mode === 'grounded'} onClick={() => setMode('grounded')}>仅依据文档</button>
-      <button type="button" className={`btn ${mode === 'open' ? 'is-active' : ''}`} aria-pressed={mode === 'open'} onClick={() => setMode('open')}>允许模型补充</button>
+    <div className="mode-toggle" role="group" aria-label="Answer mode">
+      <button type="button" className={`btn ${mode === 'grounded' ? 'is-active' : ''}`} aria-pressed={mode === 'grounded'} onClick={() => setMode('grounded')}>Documents only</button>
+      <button type="button" className={`btn ${mode === 'open' ? 'is-active' : ''}`} aria-pressed={mode === 'open'} onClick={() => setMode('open')}>Allow model knowledge</button>
     </div>
     <div className="conversation" aria-live="polite">
-      {loadingHistory && <p className="thinking">正在加载对话…</p>}
-      {!messages.length && !asking && !loadingHistory && <div className="welcome"><h3>让阅读多一点启发</h3><p>询问概念、方法或细节，可以接着追问。<br/>回答附带来源，方便回到原文核对。</p><div className="suggestions">{suggestions.map(q => <button className="btn" key={q} disabled={disabled} onClick={() => setQuestion(q)}>{q}<span>↗</span></button>)}</div></div>}
+      {loadingHistory && <p className="thinking">Loading conversation…</p>}
+      {!messages.length && !asking && !loadingHistory && <div className="welcome"><h3>Ask about what you’re reading</h3><p>Ask about concepts, methods, or details, then follow up.<br/>Answers include their sources so you can check the original.</p><div className="suggestions">{suggestions.map(q => <button className="btn" key={q} disabled={disabled} onClick={() => setQuestion(q)}>{q}</button>)}</div></div>}
       {messages.map((m, i) => m.role === 'user'
         ? <article className="exchange question-turn" key={m.message_id}>
             {m.selection && <blockquote className="quoted panel-inset">{m.selection.text}</blockquote>}
@@ -179,22 +192,22 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
         : <article className="exchange" key={m.message_id}>
             <AssistantMessage message={m} question={messages[i - 1]} fallbackName={fallbackName} canOpen={canOpen} onOpenSource={onOpenSource} conversationId={activeId}/>
           </article>)}
-      {asking && !messages.some(m => m.status === 'streaming') && <p className="thinking">✧ 正在检索文档并生成回答…</p>}<div ref={bottom}/>
+      {asking && !messages.some(m => m.status === 'streaming') && <p className="thinking">Searching documents and writing the answer…</p>}<div ref={bottom}/>
     </div>
     <form className="composer" onSubmit={event => { event.preventDefault(); void ask(); }}>
       {disabledNotice && <p className="notice">{disabledNotice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {selection && <div className="selection-chip panel-inset"><div><span className="eyebrow">选中的原文{selection.page_number ? ` · 第 ${selection.page_number} 页` : ''}</span><p>{selection.text}</p></div><div className="selection-actions">{!question && <button type="button" className="btn text-button" onClick={() => setQuestion('请解释这段内容。')}>解释这段</button>}<button type="button" className="btn text-button" aria-label="取消引用选中内容" onClick={onClearSelection}>×</button></div></div>}
-      <label className="sr-only" htmlFor="question">问题</label>
+      {selection && <div className="selection-chip panel-inset"><div><span className="eyebrow">Selected text{selection.page_number ? ` · p. ${selection.page_number}` : ''}</span><p>{selection.text}</p></div><div className="selection-actions">{!question && <button type="button" className="btn text-button" onClick={() => setQuestion('Explain this passage.')}>Explain this</button>}<button type="button" className="btn text-button" aria-label="Remove selected text" onClick={onClearSelection}>×</button></div></div>}
+      <label className="sr-only" htmlFor="question">Question</label>
       <textarea className="input" id="question" value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); }
-      }} placeholder={messages.length ? '继续追问…' : placeholder} disabled={asking || disabled} rows={3}/>
-      <div className="composer-footer"><span>Enter 发送 · Shift+Enter 换行</span>
+      }} placeholder={messages.length ? 'Ask a follow-up…' : placeholder} disabled={asking || disabled} rows={3}/>
+      <div className="composer-footer"><span>Enter to send · Shift+Enter for a new line</span>
         {asking
-          ? <button className="btn btn-warn" type="button" onClick={() => abort.current?.abort()}>停止 ■</button>
-          : <button className="btn btn-ok primary" type="button" onClick={() => void ask()} disabled={!question.trim() || disabled}>发送 ↑</button>}
+          ? <button className="btn btn-warn" type="button" onClick={() => abort.current?.abort()}>Stop</button>
+          : <button className="btn btn-ok primary" type="button" onClick={() => void ask()} disabled={!question.trim() || disabled}>Send</button>}
       </div>
-      <p className="fine">{mode === 'open' ? '模型补充的内容不来自你的文档，已单独标注。' : 'AI 回答可能存在错误，请结合原文核对。'}</p>
+      <p className="fine">{mode === 'open' ? 'Model-supplied content is not from your documents and is labelled separately.' : 'AI answers can be wrong. Check them against the sources.'}</p>
     </form>
   </aside>;
 }
