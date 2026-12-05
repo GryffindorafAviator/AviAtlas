@@ -14,6 +14,11 @@ Phase 2, Home:
 - Continue reading from where you left off (saved in this browser; deleted documents are dropped), recently added documents with processing status, recent conversations that reopen in place, collections with counts.
 - Upload and new-collection quick actions with toasts. No notes section: there is no notes backend yet.
 
+Phase 3, Library:
+- Table or grid (remembered) with type, pages, date added, last read (this browser), and status with icon and text; collections, OCR, chunker, correction, and error notes per document.
+- Search by name, filter by status and type, sort by date or name. Exact for up to 100 documents in view (one API request); above that the controls are disabled and the list is paged.
+- Details panel with every reported field; collection membership, create, rename, and delete in dialogs; process, retry, reprocess, and delete with confirmation and toasts. No more browser confirm/prompt.
+
 ## M7 — Citation verification
 
 - Every answer gets local checks: uncited sentences, unknown citation numbers, numbers absent from the cited text (自动检查).

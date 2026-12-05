@@ -1,129 +1,220 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { formatNames, isSupportedFile, request, UPLOAD_ACCEPT, type Collection, type Doc } from '@/api';
-import { CollectionDialog } from '@/CollectionDialog';
+import { useEffect, useMemo, useState } from 'react';
+import { FolderOpen, FolderPlus, LayoutGrid, LibraryBig, List, Pencil, RotateCw, Search, SearchX, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { toast } from 'sonner';
+import { request, type Collection, type Doc, type SourceFormat } from '@/api';
+import { CollectionMembershipDialog } from '@/components/documents/collection-membership-dialog';
+import { CollectionNameDialog } from '@/components/documents/collection-name-dialog';
+import { docName, useDocumentActions } from '@/components/documents/document-actions';
+import { DocumentDetailsSheet } from '@/components/documents/document-details-sheet';
+import { DocumentGrid, DocumentTable } from '@/components/documents/document-views';
+import { documentState } from '@/components/documents/status-badge';
+import { UploadButton } from '@/components/documents/upload-button';
+import { useConfirm } from '@/components/shared/confirm-dialog';
 import { PageHeader } from '@/components/shared/page-header';
-import { PAGE_SIZE, useDocuments } from '@/hooks/use-documents';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useCollections } from '@/hooks/use-collections';
+import { useDocuments } from '@/hooks/use-documents';
 import { plural } from '@/lib/format';
-import { readerHref } from '@/lib/nav';
+import { cn } from '@/lib/utils';
+import { readingHistory } from '@/lib/reading';
 
-// Transitional markup (legacy.css); rebuilt on the design system in phase 3.
-const statusNames: Record<string, string> = { uploaded: 'Pending', queued: 'Queued', parsing: 'Parsing', indexing: 'Indexing', indexed: 'Ready', failed: 'Failed', deleting: 'Deleting' };
-const busy = (status: string) => ['queued', 'parsing', 'indexing', 'deleting'].includes(status);
+/**
+ * The API's largest page. Libraries up to this size are loaded whole, so search, filters, and sort are exact;
+ * larger ones are paged and those controls are disabled rather than applied to one page (ui-design.md §10).
+ */
+const FULL = 100;
+const VIEW_KEY = 'aviatlas-library-view';
+
+type Status = 'all' | 'ready' | 'processing' | 'pending' | 'failed';
+type Sort = 'newest' | 'oldest' | 'name';
+const statusOptions: [Status, string][] = [['all', 'Any status'], ['ready', 'Ready'], ['processing', 'Processing'], ['pending', 'Pending'], ['failed', 'Failed']];
+const formatOptions: [SourceFormat | 'all', string][] = [['all', 'Any type'], ['pdf', 'PDF'], ['docx', 'DOCX'], ['markdown', 'Markdown'], ['text', 'Text']];
+const sortOptions: [Sort, string][] = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z']];
+
+function arrange(docs: Doc[], query: string, status: Status, format: string, sort: Sort) {
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = docs.filter(d =>
+    (!needle || `${d.title ?? ''} ${d.filename}`.toLocaleLowerCase().includes(needle))
+    && (status === 'all' || documentState(d).kind === status)
+    && (format === 'all' || (d.source_format ?? 'pdf') === format));
+  if (sort === 'oldest') return [...shown].reverse();
+  if (sort === 'name') return [...shown].sort((a, b) => docName(a).localeCompare(docName(b), undefined, { numeric: true, sensitivity: 'base' }));
+  return shown;
+}
+
+function FilterSelect<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; disabled: boolean }) {
+  return (
+    <Select value={value} onValueChange={v => onChange(v as T)} disabled={disabled}>
+      <SelectTrigger size="sm" aria-label={label} className="w-36"><SelectValue /></SelectTrigger>
+      <SelectContent><SelectGroup>{options.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}</SelectGroup></SelectContent>
+    </Select>
+  );
+}
+
+function CollectionNav({ collections, active, onCreated }: { collections: Collection[]; active: string; onCreated: (c: Collection) => void }) {
+  const item = 'flex shrink-0 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground';
+  return (
+    <nav aria-label="Collections" className="flex min-w-0 flex-col gap-2 lg:w-56 lg:shrink-0">
+      <h2 className="hidden px-2.5 text-xs font-medium text-muted-foreground lg:block">Collections</h2>
+      <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
+        <li><Link to="/library" aria-current={!active ? 'page' : undefined} className={item}><span>All documents</span></Link></li>
+        {collections.map(c => (
+          <li key={c.collection_id} className="min-w-0">
+            <Link to={`/library?collection=${c.collection_id}`} aria-current={active === c.collection_id ? 'page' : undefined} className={cn(item, 'max-w-56 lg:max-w-none')}>
+              <span className="truncate">{c.name}</span><span className="text-xs text-muted-foreground tabular-nums">{c.document_count}</span>
+            </Link>
+          </li>
+        ))}
+        <li className="shrink-0 lg:mt-1">
+          <CollectionNameDialog onSaved={onCreated}
+            trigger={<Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground"><FolderPlus data-icon="inline-start" />New collection</Button>} />
+        </li>
+      </ul>
+    </nav>
+  );
+}
 
 export function LibraryPage() {
-  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   const collectionId = params.get('collection') ?? '';
   const [offset, setOffset] = useState(0);
-  const { docs, total, loading, error, setError, refresh, restart } = useDocuments(collectionId, offset, setOffset);
-  const { collections, error: collectionError, setError: setCollectionError, reload: reloadCollections } = useCollections();
-  const [uploading, setUploading] = useState(false), [working, setWorking] = useState<string | null>(null);
-  const [uploadCollection, setUploadCollection] = useState(collectionId);
-  const [membershipDoc, setMembershipDoc] = useState<Doc | null>(null);
-  const [collectionBusy, setCollectionBusy] = useState(false), [newName, setNewName] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const activeCollection: Collection | undefined = collections.find(c => c.collection_id === collectionId);
+  const { docs, total, loading, error, refresh, restart } = useDocuments(collectionId, offset, setOffset, FULL);
+  const { collections, reload: reloadCollections } = useCollections();
+  const active = collections.find(c => c.collection_id === collectionId);
+  const complete = total <= FULL;
 
-  // The collection lives in the URL, so back/forward also resets the page and the upload target.
-  useEffect(() => { setUploadCollection(collectionId); setOffset(0); }, [collectionId]);
-  function selectCollection(id: string) { setParams(id ? { collection: id } : {}); }
-  async function createCollection(event: React.FormEvent) {
-    event.preventDefault(); if (!newName.trim()) return;
-    setCollectionBusy(true); setCollectionError('');
-    try {
-      const created = await request<Collection>('/collections', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newName.trim() }) });
-      setNewName(''); await reloadCollections(); selectCollection(created.collection_id);
-    } catch (e) { setCollectionError((e as Error).message); }
-    finally { setCollectionBusy(false); }
-  }
-  async function modifyCollection(remove = false) {
-    if (!activeCollection) return;
-    let name: string | null = null;
-    if (remove) {
-      if (!window.confirm(`Delete the collection “${activeCollection.name}”? Its documents are kept.`)) return;
-    } else {
-      name = window.prompt('New collection name', activeCollection.name);
-      if (name === null) return;
-      if (!name.trim()) { setCollectionError('Enter a collection name.'); return; }
-    }
-    setCollectionBusy(true); setCollectionError('');
-    try {
-      await request(`/collections/${activeCollection.collection_id}`, { method: remove ? 'DELETE' : 'PATCH', ...(remove ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name!.trim() }) }) });
-      if (remove) selectCollection('');
-      await reloadCollections(); restart();
-    } catch (e) { setCollectionError((e as Error).message); }
-    finally { setCollectionBusy(false); }
-  }
-  async function upload(file?: File) {
-    if (!file) return;
-    if (!isSupportedFile(file.name)) { setError('Supported formats: PDF, DOCX, Markdown (.md), and plain text (.txt).'); return; }
-    setUploading(true); setError('');
-    try {
-      const body = new FormData(); body.append('file', file);
-      await request(`/documents/upload${uploadCollection ? `?collection_id=${uploadCollection}` : ''}`, { method: 'POST', body });
-      setOffset(0); restart(); await reloadCollections();
-    } catch (e) { setError((e as Error).message); }
-    finally { setUploading(false); if (input.current) input.current.value = ''; }
-  }
-  async function action(doc: Doc, remove = false) {
-    if (remove && !window.confirm(`Delete “${doc.filename}” and its index? This can’t be undone.`)) return;
-    if (!remove && doc.needs_reprocess && !window.confirm(`Reprocess “${doc.filename}”? It stays searchable with its current version until processing finishes.`)) return;
-    setWorking(doc.document_id); setError('');
-    try {
-      await request(`/documents/${doc.document_id}${remove ? '' : doc.status === 'failed' ? '/retry' : '/process'}`, { method: remove ? 'DELETE' : 'POST' });
-      await refresh(); await reloadCollections();
-    } catch (e) { setError((e as Error).message); }
-    finally { setWorking(null); }
+  const [query, setQuery] = useState(''), [status, setStatus] = useState<Status>('all');
+  const [format, setFormat] = useState<SourceFormat | 'all'>('all'), [sort, setSort] = useState<Sort>('newest');
+  const [view, setView] = useState<'list' | 'grid'>(() => localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list');
+  const [detailsId, setDetailsId] = useState<string | null>(null), [membershipId, setMembershipId] = useState<string | null>(null);
+  useEffect(() => { setOffset(0); }, [collectionId]);
+  useEffect(() => { localStorage.setItem(VIEW_KEY, view); }, [view]);
+
+  const shown = useMemo(() => complete ? arrange(docs, query, status, format, sort) : docs, [docs, complete, query, status, format, sort]);
+  const reading = useMemo(() => new Map(readingHistory().map(e => [e.documentId, e])), [docs]);
+  const filtered = query.trim() !== '' || status !== 'all' || format !== 'all';
+  const clearFilters = () => { setQuery(''); setStatus('all'); setFormat('all'); };
+
+  const changed = async () => { await Promise.all([refresh().catch(() => undefined), reloadCollections()]); };
+  const actions = useDocumentActions(changed);
+  const collectionConfirm = useConfirm();
+  const details = docs.find(d => d.document_id === detailsId) ?? null;
+  const membership = docs.find(d => d.document_id === membershipId) ?? null;
+  const viewProps = {
+    docs: shown, collections, reading, working: actions.working,
+    onProcess: actions.process, onRemove: (doc: Doc) => { setDetailsId(null); actions.remove(doc); },
+    onDetails: (doc: Doc) => setDetailsId(doc.document_id), onCollections: (doc: Doc) => setMembershipId(doc.document_id),
+  };
+
+  function deleteCollection(collection: Collection) {
+    collectionConfirm.ask({
+      title: `Delete the collection “${collection.name}”?`,
+      description: 'Its documents stay in your library, with their indexes and conversations.',
+      action: 'Delete collection', destructive: true,
+      run: async () => {
+        try {
+          await request(`/collections/${collection.collection_id}`, { method: 'DELETE' });
+          toast.success(`Deleted “${collection.name}”`);
+          navigate('/library'); await changed(); restart();
+        } catch (e) { toast.error('Couldn’t delete the collection', { description: (e as Error).message }); }
+      },
+    });
   }
 
-  return <div className="flex flex-col gap-6 p-4 md:p-6">
-    <PageHeader title={activeCollection?.name ?? 'Library'} description="Upload PDF, DOCX, Markdown, or TXT files, then open them to read and ask questions."
-      actions={<div className="upload-controls">
-        <label htmlFor="upload-collection">Upload to</label>
-        <select id="upload-collection" value={uploadCollection} onChange={e => setUploadCollection(e.target.value)} disabled={uploading}>
-          <option value="">No collection</option>{collections.map(c => <option key={c.collection_id} value={c.collection_id}>{c.name}</option>)}
-        </select>
-        <button className="btn btn-ok" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Uploading…' : 'Upload document'}</button>
-        <input className="sr-only" ref={input} type="file" accept={UPLOAD_ACCEPT} aria-label="Choose a file to upload" onChange={e => void upload(e.target.files?.[0])}/>
-      </div>}/>
-    <div className="collection-layout">
-      <aside className="collection-sidebar" aria-label="Collections">
-        <h2 className="mb-2 text-sm text-muted-foreground">Collections</h2>
-        <button className={`btn collection-link ${!collectionId ? 'is-active' : ''}`} aria-pressed={!collectionId} onClick={() => selectCollection('')}>All documents</button>
-        <div className="collection-links">{collections.map(c => <button key={c.collection_id} className={`btn collection-link ${collectionId === c.collection_id ? 'is-active' : ''}`} aria-pressed={collectionId === c.collection_id} onClick={() => selectCollection(c.collection_id)}><span>{c.name}</span><small>{c.document_count}</small></button>)}</div>
-        <form className="collection-create" onSubmit={createCollection}>
-          <label htmlFor="collection-name">New collection</label>
-          <input id="collection-name" className="input" maxLength={100} value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Machine learning" disabled={collectionBusy}/>
-          <button className="btn btn-ok" disabled={collectionBusy || !newName.trim()}>Create collection</button>
-        </form>
-        {collectionError && <p className="error" role="alert">{collectionError}</p>}
-      </aside>
-      <section className="library-content" aria-label="Documents">
-        {error && <div className="panel-inset error banner" role="alert">{error} <button className="btn" onClick={() => void refresh().then(() => setError('')).catch(e => setError(e.message))}>Reconnect</button></div>}
-        <div className="library-toolbar"><span>{activeCollection?.name || 'All documents'} · {plural(total, 'document')}</span>{activeCollection ? <div className="collection-actions"><button className="btn" disabled={collectionBusy} onClick={() => void modifyCollection()}>Rename</button><button className="btn btn-warn" disabled={collectionBusy} onClick={() => void modifyCollection(true)}>Delete collection</button></div> : <span>Newest first</span>}</div>
-        {loading && !docs.length ? <div className="panel-inset empty">Loading library…</div>
-          : !docs.length && !error ? <div className="panel-inset empty"><h3>{activeCollection ? 'This collection is empty' : 'Upload your first document'}</h3><p>{activeCollection ? 'Upload a document here, or add existing ones from All documents with “Collections”.' : 'Upload a document, open it, and ask it questions.'}</p><button className="btn btn-ok" disabled={uploading} onClick={() => input.current?.click()}>Upload document</button></div>
-          : <div className="document-list">{docs.map(doc => <article className="panel-inset document-card" key={doc.document_id}>
-            <div className="document-info"><h3>{doc.filename}</h3>
-              <div className="document-groups">{collections.filter(c => doc.collection_ids?.includes(c.collection_id)).map(c => <span key={c.collection_id}>{c.name}</span>)}</div>
-              <span className="card-meta"><span className="format-tag">{formatNames[doc.source_format ?? 'pdf']}</span>{doc.ocr_page_count ? <span className="format-tag" title="These pages had no text layer; their text was recognised by OCR and may contain errors">OCR · {plural(doc.ocr_page_count, 'page')}</span> : null}{doc.page_count ? `${plural(doc.page_count, 'page')} · ` : ''}{new Date(doc.uploaded_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>
-              {doc.needs_reprocess && <span className="card-meta reprocess-hint">Processed with an older chunker. Reprocess for more accurate table and formula chunks.</span>}
-              {(!!doc.edited_chunks || !!doc.excluded_chunks) && <span className="card-meta reprocess-hint">{doc.edited_chunks ?? 0} edited · {doc.excluded_chunks ?? 0} excluded chunks</span>}
-              {!!doc.pending_corrections && <span className="card-meta reprocess-hint pending">{plural(doc.pending_corrections, 'correction')} to review (open the document, then Chunks)</span>}
-            </div>
-            <span className={`status status-${doc.status}`}>{busy(doc.status) && doc.status !== 'deleting' && doc.chunks_count > 0 ? 'Reprocessing · still searchable' : statusNames[doc.status] || doc.status}</span>
-            <div className="document-actions">
-              <button className="btn" onClick={() => setMembershipDoc(doc)}>Collections</button>
-              <Link className="btn" to={readerHref(doc.document_id)}>Open</Link>
-              {(['failed', 'uploaded'].includes(doc.status) || doc.needs_reprocess) && <button className="btn btn-ok" disabled={working === doc.document_id} onClick={() => void action(doc)}>{doc.status === 'failed' ? 'Retry' : doc.needs_reprocess ? 'Reprocess' : 'Start processing'}</button>}
-              <button className="btn btn-warn" disabled={busy(doc.status) || working === doc.document_id} onClick={() => void action(doc, true)}>Delete</button>
-            </div>
-            {doc.last_error && <p className="card-error">{doc.last_error}</p>}
-          </article>)}</div>}
-        {total > PAGE_SIZE && <div className="pagination"><button className="btn" disabled={offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</button><span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.ceil(total / PAGE_SIZE)}</span><button className="btn" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button></div>}
-      </section>
+  const description = loading && !docs.length ? ' ' : active ? `${plural(total, 'document')} in this collection` : plural(total, 'document');
+  return (
+    <div className="flex flex-col gap-6 p-4 md:p-6">
+      <PageHeader title={active?.name ?? 'Library'} description={description}
+        actions={<>
+          {active && <>
+            <CollectionNameDialog collection={active} onSaved={c => { toast.success(`Renamed to “${c.name}”`); void reloadCollections(); }}
+              trigger={<Button variant="outline"><Pencil data-icon="inline-start" />Rename</Button>} />
+            <Button variant="outline" onClick={() => deleteCollection(active)}><Trash2 data-icon="inline-start" />Delete collection</Button>
+          </>}
+          <UploadButton collectionId={collectionId || undefined} onUploaded={() => { setOffset(0); restart(); void reloadCollections(); }}>
+            {active ? 'Upload to collection' : 'Upload document'}
+          </UploadButton>
+        </>} />
+
+      <div className="flex flex-col gap-6 lg:flex-row">
+        <CollectionNav collections={collections} active={collectionId} onCreated={c => { toast.success(`Created “${c.name}”`); void reloadCollections(); navigate(`/library?collection=${c.collection_id}`); }} />
+
+        <section aria-label="Documents" className="flex min-w-0 flex-1 flex-col gap-4">
+          {error && (
+            <Alert variant="destructive">
+              <AlertTitle>Couldn’t load documents</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+              <AlertAction><Button size="sm" variant="outline" onClick={() => void refresh().catch(() => undefined)}><RotateCw data-icon="inline-start" />Try again</Button></AlertAction>
+            </Alert>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Search and filter documents">
+            <InputGroup className="w-full sm:w-64">
+              <InputGroupInput aria-label="Search by name" placeholder="Search by name" value={query} onChange={e => setQuery(e.target.value)} disabled={!complete} />
+              <InputGroupAddon><Search /></InputGroupAddon>
+            </InputGroup>
+            <FilterSelect label="Status" value={status} options={statusOptions} onChange={setStatus} disabled={!complete} />
+            <FilterSelect label="Type" value={format} options={formatOptions} onChange={setFormat} disabled={!complete} />
+            <FilterSelect label="Sort" value={sort} options={sortOptions} onChange={setSort} disabled={!complete} />
+            <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={v => v && setView(v as 'list' | 'grid')} aria-label="Layout" className="ml-auto">
+              <ToggleGroupItem value="list" aria-label="List"><List /></ToggleGroupItem>
+              <ToggleGroupItem value="grid" aria-label="Grid"><LayoutGrid /></ToggleGroupItem>
+            </ToggleGroup>
+            {!complete && <p className="w-full text-xs text-muted-foreground">Search, filters, and sorting work for up to {FULL} documents. This view has {total}, shown newest first in pages of {FULL}.</p>}
+          </div>
+
+          {loading && !docs.length ? (
+            <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading documents">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>
+          ) : !docs.length && !error ? (
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">{active ? <FolderOpen /> : <LibraryBig />}</EmptyMedia>
+                <EmptyTitle>{active ? 'This collection is empty' : 'Upload your first document'}</EmptyTitle>
+                <EmptyDescription>{active
+                  ? 'Upload a document here, or add existing ones from All documents with Collections… in a document’s menu.'
+                  : 'PDF, DOCX, Markdown, and text files are indexed so you can read, search, and ask questions with cited answers.'}</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent><UploadButton collectionId={collectionId || undefined} onUploaded={() => { restart(); void reloadCollections(); }} /></EmptyContent>
+            </Empty>
+          ) : !shown.length ? (
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><SearchX /></EmptyMedia>
+                <EmptyTitle>No documents match</EmptyTitle>
+                <EmptyDescription>Nothing here matches the current search and filters.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent><Button variant="outline" onClick={clearFilters}>Clear filters</Button></EmptyContent>
+            </Empty>
+          ) : (
+            <>
+              {filtered && <p className="text-sm text-muted-foreground" aria-live="polite">{plural(shown.length, 'match', 'matches')} of {total}</p>}
+              {view === 'grid' ? <DocumentGrid {...viewProps} /> : <DocumentTable {...viewProps} />}
+            </>
+          )}
+
+          {!complete && (
+            <nav aria-label="Pages" className="flex items-center justify-center gap-3 text-sm">
+              <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(offset - FULL)}>Previous</Button>
+              <span className="text-muted-foreground tabular-nums">{Math.floor(offset / FULL) + 1} / {Math.ceil(total / FULL)}</span>
+              <Button variant="outline" size="sm" disabled={offset + FULL >= total} onClick={() => setOffset(offset + FULL)}>Next</Button>
+            </nav>
+          )}
+        </section>
+      </div>
+
+      <DocumentDetailsSheet doc={details} collections={collections} reading={details ? reading.get(details.document_id) : undefined}
+        onClose={() => setDetailsId(null)} onProcess={actions.process} onRemove={viewProps.onRemove} onCollections={doc => setMembershipId(doc.document_id)} />
+      {membership && <CollectionMembershipDialog doc={membership} collections={collections} onClose={() => setMembershipId(null)} onSaved={changed} />}
+      {actions.dialog}
+      {collectionConfirm.dialog}
     </div>
-    {membershipDoc && <CollectionDialog doc={membershipDoc} collections={collections} onClose={() => setMembershipDoc(null)} onSaved={async () => { await reloadCollections(); await refresh(); restart(); }}/>}
-  </div>;
+  );
 }

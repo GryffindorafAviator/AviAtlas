@@ -4,7 +4,7 @@ import { BookOpen, FileText, FolderPlus, Folders, MessagesSquare, RotateCw, Send
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { ApiError, formatNames, request, type Conversation, type Doc } from '@/api';
-import { CreateCollectionDialog } from '@/components/documents/create-collection-dialog';
+import { CollectionNameDialog } from '@/components/documents/collection-name-dialog';
 import { StatusBadge } from '@/components/documents/status-badge';
 import { UploadButton } from '@/components/documents/upload-button';
 import { PageHeader } from '@/components/shared/page-header';
@@ -40,7 +40,7 @@ export function HomePage() {
       <PageHeader title="Home"
         description={loading ? ' ' : [plural(total, 'document'), plural(collections.length, 'collection')].join(' · ')}
         actions={<>
-          <CreateCollectionDialog onCreated={c => { void reloadCollections(); toast.success(`Created “${c.name}”`); }}
+          <CollectionNameDialog onSaved={c => { void reloadCollections(); toast.success(`Created “${c.name}”`); }}
             trigger={<Button variant="outline"><FolderPlus data-icon="inline-start" />New collection</Button>} />
           <UploadButton onUploaded={() => { restart(); void reloadCollections(); }} />
         </>} />

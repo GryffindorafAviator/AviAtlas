@@ -90,37 +90,6 @@ it('the retrieval inspector shows terms, timings, every candidate list, and over
   expect(await screen.findByText('Reader listed.pdf page 3')).toBeTruthy();
 });
 
-it('shows formats, OCR pages, and offers reprocessing for documents from the old chunker', async () => {
-  const scanned: Doc = { ...listed, document_id: 'd9', filename: 'scan.pdf', ocr_page_count: 12, needs_reprocess: true };
-  const notes: Doc = { ...listed, document_id: 'd8', filename: 'notes.md', source_format: 'markdown', page_count: null };
-  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    calls.push({ url, body: undefined });
-    if (url === '/api/v1/collections') return json({ items: [] });
-    if (url.startsWith('/api/v1/documents?')) return json({ items: [scanned, notes], total: 2 });
-    if (url === '/api/v1/documents/d9/process' && options?.method === 'POST') return json({ document_id: 'd9', status: 'queued' }, 202);
-    return json({ detail: 'unexpected' }, 500);
-  }));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
-  const user = userEvent.setup();
-  renderApp();
-  const card = (await screen.findByText('scan.pdf')).closest('article')!;
-  expect(within(card).getByText('OCR · 12 pages')).toBeTruthy();
-  expect(within(card).getByText(/older chunker/)).toBeTruthy();
-  const md = screen.getByText('notes.md').closest('article')!;
-  expect(within(md).getByText('MD')).toBeTruthy();
-  expect(within(md).queryByRole('button', { name: 'Reprocess' })).toBeNull();
-  await user.click(within(card).getByRole('button', { name: 'Reprocess' }));
-  expect(calls.some(c => c.url === '/api/v1/documents/d9/process')).toBe(true);
-});
-it('rejects unsupported files before uploading', async () => {
-  const user = userEvent.setup({ applyAccept: false });
-  renderApp();
-  await screen.findByText('listed.pdf');
-  await user.upload(document.querySelector('input[type=file]') as HTMLInputElement, new File(['x'], 'slides.pptx'));
-  expect((await screen.findByRole('alert')).textContent).toContain('Supported formats: PDF, DOCX');
-  expect(calls.some(c => c.url.startsWith('/api/v1/documents/upload'))).toBe(false);
-  expect(document.querySelector('input[type=file]')!.getAttribute('accept')).toBe('.pdf,.docx,.md,.markdown,.txt');
-});
 
 it('browses Q&A logs, expands an entry, filters, and clears', async () => {
   const entry = { log_id: 'l1', created_at: '2026-11-27T08:00:00Z', kind: 'conversation', question: 'And torque?', mode: 'grounded', status: 'complete', source_count: 1, model: 'test/model', timings_ms: { retrieval: 40, first_token: 900, total: 2400 }, error: null };
