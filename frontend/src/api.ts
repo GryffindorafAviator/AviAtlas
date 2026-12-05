@@ -6,7 +6,7 @@ export const isSupportedFile = (name: string) => /\.(pdf|docx|md|markdown|txt)$/
 export type ContentBlock = { block_id: string; type: string; content: string; page_number: number | null };
 export type Source = { chunk_id: string; content: string; page_range: [number, number] | null; provenance: { page_number: number }[]; document_id?: string | null; document_name?: string | null; score?: number; rank?: number | null; retrieval_method?: string | null; scores?: Record<string, number>; ranks?: Record<string, number>; matched_terms?: string[]; citation?: number; block_ids?: string[]; section_title?: string | null };
 export type RetrievalMethod = 'hybrid' | 'dense' | 'bm25';
-export const methodNames: Record<RetrievalMethod, string> = { hybrid: '混合检索', dense: '语义检索', bm25: '关键词检索' };
+export const methodNames: Record<RetrievalMethod, string> = { hybrid: 'Hybrid', dense: 'Semantic', bm25: 'Keyword' };
 export type DebugResponse = { query: string; method: RetrievalMethod; query_terms: string[]; document_ids: string[]; skipped_document_ids: string[]; dense: Source[]; bm25: Source[]; results: Source[]; timings_ms: Record<string, number>; config: Record<string, string | number> };
 export type SourceType = 'library' | 'model' | 'unlabeled';
 export type AnswerMode = 'grounded' | 'open';
@@ -19,7 +19,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, init);
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(typeof data?.detail === 'string' ? data.detail : `请求失败（${response.status}），请稍后重试。`);
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${response.status}). Try again.`);
   }
   return response.status === 204 ? undefined as T : response.json();
 }
@@ -49,7 +49,7 @@ export async function streamEvents(path: string, body: unknown, onEvent: (name: 
   const response = await fetch(`/api/v1${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body), signal });
   if (!response.ok || !response.body) {
     const data = await response.json().catch(() => null);
-    throw new Error(typeof data?.detail === 'string' ? data.detail : `请求失败（${response.status}），请稍后重试。`);
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${response.status}). Try again.`);
   }
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '';
@@ -115,8 +115,8 @@ export type VerificationReport = {
 /** Readable text for a local check hint such as `number_not_in_source:41.0`. */
 export function hintText(hint: string) {
   const [kind, detail] = hint.split(':');
-  if (kind === 'uncited') return '这句话没有标注来源';
-  if (kind === 'unknown_citation') return `引用了不存在的来源 ${detail.split(',').map(n => `[${n}]`).join(' ')}`;
-  if (kind === 'number_not_in_source') return `数字 ${detail.split(',').join('、')} 没有出现在所引原文中`;
+  if (kind === 'uncited') return 'This sentence cites no source';
+  if (kind === 'unknown_citation') return `Cites a source that does not exist: ${detail.split(',').map(n => `[${n}]`).join(' ')}`;
+  if (kind === 'number_not_in_source') return `Not in the cited text: ${detail.split(',').join(', ')}`;
   return hint;
 }

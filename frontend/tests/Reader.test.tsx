@@ -30,7 +30,7 @@ it('clicking Send starts a document conversation and streams the answer', async 
   const user = userEvent.setup();
   render(<React.StrictMode><Reader doc={doc}/></React.StrictMode>);
   await user.type(screen.getByRole('textbox'), 'What does this document explain?');
-  await user.click(screen.getByRole('button', { name: /发送/ }));
+  await user.click(screen.getByRole('button', { name: 'Send' }));
   await screen.findByText('A grounded answer [1].');
   expect(server.calls.filter(c => c.method === 'POST').map(c => c.url)).toEqual(['/api/v1/conversations', expect.stringMatching(/\/conversations\/c\d+\/messages$/)]);
   expect(server.calls.find(c => c.method === 'POST')!.body).toEqual({ document_ids: [doc.document_id] });
@@ -45,13 +45,13 @@ it('shows pending state and recovers from an API error without losing the questi
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'Explain attention');
-  await user.click(screen.getByRole('button', { name: /发送/ }));
-  expect(await screen.findByText(/正在检索文档并生成回答/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Searching documents and writing the answer/)).toBeTruthy();
   resolve(json({ detail: 'An answer is still being generated in this conversation.' }, 409));
   await screen.findByRole('alert');
   expect(screen.getByRole('alert').textContent).toContain('still being generated');
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Explain attention');
-  await waitFor(() => expect((screen.getByRole('button', { name: /发送/ }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false));
 });
 it('Enter sends, Shift+Enter adds a newline, and empty questions do not send', async () => {
   const server = answering({ content: 'Keyboard answer' });
@@ -74,7 +74,7 @@ it('preserves input and submission when a status poll refreshes the document', a
   const { rerender } = render(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'My question');
   rerender(<Reader doc={{ ...doc }}/>);
-  await user.click(screen.getByRole('button', { name: /发送/ }));
+  await user.click(screen.getByRole('button', { name: 'Send' }));
   await screen.findByText('After refresh');
   expect(server.posts()).toHaveLength(1);
 });
@@ -83,10 +83,10 @@ it('disables submission until the document finishes indexing', async () => {
   const user = userEvent.setup();
   const { rerender } = render(<Reader doc={{ ...doc, status: 'indexing', chunks_count: 0 }}/>);
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: /发送/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   rerender(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'Ready');
-  expect((screen.getByRole('button', { name: /发送/ }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false);
   expect(server.posts()).toHaveLength(0);
 });
 it('open mode labels model-supplied content and warns about unknown citations', async () => {
@@ -95,15 +95,15 @@ it('open mode labels model-supplied content and warns about unknown citations', 
   vi.stubGlobal('fetch', server.fetcher);
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
-  await user.click(screen.getByRole('button', { name: '允许模型补充' }));
+  await user.click(screen.getByRole('button', { name: 'Allow model knowledge' }));
   await user.type(screen.getByRole('textbox'), 'Why?{Enter}');
-  await screen.findByText(/不存在的来源编号/);
+  await screen.findByText(/cites sources that do not exist/);
   expect(lastPost(server).mode).toBe('open');
   expect(screen.getByText('From the book [1].')).toBeTruthy();
   const model = screen.getByText('Background knowledge.').closest('section')!;
   expect(model.className).toContain('segment-model');
-  expect(model.textContent).toContain('模型补充');
-  expect(screen.getByText(/不存在的来源编号/).textContent).toContain('[7]');
+  expect(model.textContent).toContain('From the model');
+  expect(screen.getByText(/cites sources that do not exist/).textContent).toContain('[7]');
 });
 it('asks about selected text and clears the selection after sending', async () => {
   const server = answering({ content: 'Explained.' });
@@ -114,11 +114,11 @@ it('asks about selected text and clears the selection after sending', async () =
   vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '  angular velocity\n is a vector ', anchorNode: page } as unknown as globalThis.Selection);
   fireEvent.mouseUp(page);
   expect(screen.getByText('angular velocity is a vector')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: '解释这段' }));
-  await user.click(screen.getByRole('button', { name: /发送/ }));
+  await user.click(screen.getByRole('button', { name: 'Explain this' }));
+  await user.click(screen.getByRole('button', { name: 'Send' }));
   await screen.findByText('Explained.');
   expect(lastPost(server).selection).toEqual({ text: 'angular velocity is a vector', document_id: doc.document_id, page_number: 3 });
-  expect(screen.queryByRole('button', { name: '取消引用选中内容' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove selected text' })).toBeNull();
   expect(screen.getAllByText('angular velocity is a vector')[0].closest('blockquote')).toBeTruthy();
 });
 it('ignores selections outside the page and lets the user discard a selection', async () => {
@@ -132,7 +132,7 @@ it('ignores selections outside the page and lets the user discard a selection', 
   expect(screen.queryByText('outside')).toBeNull();
   spy.mockReturnValue({ toString: () => 'inside', anchorNode: page } as unknown as globalThis.Selection);
   fireEvent.mouseUp(page);
-  await user.click(screen.getByRole('button', { name: '取消引用选中内容' }));
+  await user.click(screen.getByRole('button', { name: 'Remove selected text' }));
   expect(screen.queryByText('inside')).toBeNull();
 });
 it('citation buttons jump the reader to the cited page', async () => {
@@ -142,7 +142,7 @@ it('citation buttons jump the reader to the cited page', async () => {
   render(<Reader doc={doc}/>);
   await screen.findByText('PDF page 1');
   await user.type(screen.getByRole('textbox'), 'Where?{Enter}');
-  await user.click(await screen.findByRole('button', { name: /查看第 4 页/ }));
+  await user.click(await screen.findByRole('button', { name: 'Open page 4' }));
   expect(screen.getByText('PDF page 4')).toBeTruthy();
 });
 it('reopens the latest conversation for this document and follows up in it', async () => {
@@ -157,14 +157,14 @@ it('reopens the latest conversation for this document and follows up in it', asy
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   expect(await screen.findByText('Turning about an axis [1].')).toBeTruthy();
-  expect(screen.getByText('1 条来源所在的文档已删除。')).toBeTruthy();
-  const picker = screen.getByLabelText('对话') as HTMLSelectElement;
+  expect(screen.getByText('1 source came from deleted documents.')).toBeTruthy();
+  const picker = screen.getByLabelText('Conversation') as HTMLSelectElement;
   expect([...picker.options].map(o => o.text)).toEqual(['Rotation']);
   await user.type(screen.getByRole('textbox'), 'And its velocity?{Enter}');
   await screen.findByText('It is a vector.');
   expect(server.calls.filter(c => c.url === '/api/v1/conversations' && c.method === 'POST')).toHaveLength(0);
   expect(server.posts()[0].url).toBe(`/api/v1/conversations/${mine.conversation_id}/messages`);
-  expect(screen.getByText('检索：angular velocity of rotation')).toBeTruthy();
+  expect(screen.getByText('Searched: angular velocity of rotation')).toBeTruthy();
 });
 it('stop aborts the stream and keeps the partial answer', async () => {
   const server = chatServer({ reply: (b, init) => {
@@ -176,10 +176,10 @@ it('stop aborts the stream and keeps the partial answer', async () => {
   render(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'Long question{Enter}');
   expect(await screen.findByText('Partial')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /停止/ }));
-  expect(await screen.findByText('已停止生成。')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(await screen.findByText('Stopped.')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByRole('button', { name: /发送/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
 });
 it('starts a new conversation and deletes the current one', async () => {
   const first = conversation({ title: 'First', document_ids: [doc.document_id] });
@@ -192,15 +192,15 @@ it('starts a new conversation and deletes the current one', async () => {
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   await screen.findByText('first question');
-  await user.click(screen.getByRole('button', { name: '新对话' }));
+  await user.click(screen.getByRole('button', { name: 'New conversation' }));
   expect(screen.queryByText('first question')).toBeNull();
-  expect(screen.getByText('让阅读多一点启发')).toBeTruthy();
-  await user.selectOptions(screen.getByLabelText('对话'), first.conversation_id);
+  expect(screen.getByText('Ask about what you’re reading')).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText('Conversation'), first.conversation_id);
   await screen.findByText('first question');
-  await user.click(screen.getByRole('button', { name: '删除对话' }));
+  await user.click(screen.getByRole('button', { name: 'Delete conversation' }));
   await screen.findByText('second question');
   expect(server.calls.some(c => c.method === 'DELETE' && c.url.endsWith(first.conversation_id))).toBe(true);
-  expect([...(screen.getByLabelText('对话') as HTMLSelectElement).options].map(o => o.text)).toEqual(['Second']);
+  expect([...(screen.getByLabelText('Conversation') as HTMLSelectElement).options].map(o => o.text)).toEqual(['Second']);
 });
 it('reads a Markdown document by blocks and locates cited paragraphs', async () => {
   const md: Doc = { ...doc, document_id: 'md-doc', filename: 'notes.md', source_format: 'markdown', page_count: null };
@@ -219,11 +219,11 @@ it('reads a Markdown document by blocks and locates cited paragraphs', async () 
   expect(screen.getByText('转动').tagName).toBe('STRONG');
   expect(screen.getByText(/omega = d/).tagName).toBe('PRE');
   expect(screen.getByRole('cell', { name: 'rad/s' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: '下载原文件' }).getAttribute('href')).toBe('/api/v1/documents/md-doc/file');
+  expect(screen.getByRole('link', { name: 'Download original' }).getAttribute('href')).toBe('/api/v1/documents/md-doc/file');
   await user.type(screen.getByRole('textbox'), 'Unit?{Enter}');
   expect(await screen.findByText('§ 角速度')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /查看第/ })).toBeNull();
-  await user.click(screen.getByRole('button', { name: /定位原文/ }));
+  expect(screen.queryByRole('button', { name: /Open page/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Show in document' }));
   expect(document.getElementById('block-b4')!.className).toContain('is-cited');
   expect(document.getElementById('block-b2')!.className).not.toContain('is-cited');
 });
@@ -240,5 +240,5 @@ it('a document being reprocessed keeps answering from its previous index', async
   vi.stubGlobal('fetch', chatServer().fetcher);
   render(<Reader doc={{ ...doc, status: 'parsing' }}/>);
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
-  expect(screen.getByText('重新处理中 · 仍可提问')).toBeTruthy();
+  expect(screen.getByText('Reprocessing · still answerable')).toBeTruthy();
 });

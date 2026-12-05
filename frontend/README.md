@@ -1,16 +1,10 @@
 # AviAtlas frontend
 
-Local MVP: PDF upload and library, processing status, PDF.js reader, document Q&A and source page navigation.
+React 19 + Vite + TypeScript, Tailwind v4, shadcn/ui (Radix), React Router. Design: [ui-design.md](../docs/design/ui-design.md).
 
-Start the backend in a separate terminal (from the repository root):
+## Run
 
-```sh
-cd backend
-source .venv/bin/activate
-uvicorn aviatlas.api.main:app --reload
-```
-
-Then start the frontend (Node.js 20+):
+Start the backend (see [docs/README.md](../docs/README.md)), then, with Node.js 22.22+:
 
 ```sh
 cd frontend
@@ -18,19 +12,40 @@ npm ci
 npm run dev
 ```
 
-Open the Local URL printed by Vite (normally http://127.0.0.1:5173). `/api` requests are proxied to FastAPI at port 8000. Configure the model provider in `backend/.env`; no provider credentials belong in the frontend.
+Open http://127.0.0.1:5173. `/api` is proxied to FastAPI on port 8000 in development only; a production host must route `/api` to the backend. There is no authentication, so do not expose this setup publicly. Provider credentials belong in `backend/.env`, never here.
 
 ```sh
 npm run build
 npm test
 ```
 
-Upload a PDF, wait for “可提问”, open it, ask a question, expand a source, and select its page link. PDFs can be read before indexing completes. Status refreshes every three seconds. Click Send or press Enter to ask; Shift+Enter adds a newline. Conversations remain only in the current reader session and are not saved or sent as history. No streaming, collections or coordinate highlighting yet.
+## Structure
 
-This is a local development setup. A production static host needs to route `/api` to the backend; Vite's proxy is development-only. There is no authentication, so do not expose this setup publicly.
+| Path | Contents |
+|---|---|
+| `src/index.css` | Design tokens (Arctic Ivory / Deep Space) and Tailwind theme |
+| `src/components/ui/` | shadcn components (`npx shadcn@latest add …`) |
+| `src/components/layout/` | App shell: sidebar, header, theme menu, ⌘/Ctrl+K command menu |
+| `src/pages/` | One component per route |
+| `src/hooks/` | Data hooks (documents with 3 s status polling, collections) |
+| `src/api.ts` | API client, SSE reader, shared types |
+| `src/legacy.css` | Styles for components not yet rebuilt on the design system; shrinks each phase |
 
-## Collections
+## Routes
 
-Create a collection in the left panel, then use **管理分组** on a document to select one or more collections. Selecting a collection filters the document list. The upload destination defaults to the selected collection; choose **不加入分组** to upload without membership. Existing documents appear under **全部文档** without migration or reprocessing.
+| Route | Page |
+|---|---|
+| `/library?collection=` | Documents and collections |
+| `/reader/:documentId?page=&block=` | Reader with document Q&A; `page` or `block` opens at a cited location |
+| `/discover?q=&collection=` | Content search (hybrid, semantic, keyword) |
+| `/assistant?q=&collection=` | Conversations across the library or a collection |
+| `/settings?section=developer&tool=logs` | Appearance; developer tools (retrieval inspector, Q&A logs) |
 
-Rename and delete controls appear when viewing a collection. Deleting a collection preserves its PDF files and indexes. Removing every membership also preserves the document. Collections organize documents only; Q&A still uses the currently opened single document.
+`/` redirects to the Library until Home is built. Notebook, Connections, and Learning are listed as unavailable.
+
+## Behaviour
+
+- Upload, then open the document; PDFs can be read before indexing completes. Ready means it can be asked.
+- In the Reader, select text to ask about it; Enter sends, Shift+Enter adds a line. Answers stream; Stop keeps the partial answer.
+- Citations open the cited page (PDF) or block (other formats). Check citations runs model verification of each claim.
+- The theme is saved per browser; System follows the OS setting.

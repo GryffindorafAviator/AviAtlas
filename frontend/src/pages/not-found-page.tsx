@@ -1,0 +1,17 @@
+import { Compass } from 'lucide-react';
+import { Link } from 'react-router';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+
+export function NotFoundPage() {
+  return (
+    <Empty className="m-6 border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon"><Compass /></EmptyMedia>
+        <EmptyTitle>Page not found</EmptyTitle>
+        <EmptyDescription>This address doesn’t match any page in AviAtlas.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent><Button asChild variant="outline"><Link to="/library">Go to Library</Link></Button></EmptyContent>
+    </Empty>
+  );
+}

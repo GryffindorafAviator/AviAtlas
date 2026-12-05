@@ -48,19 +48,19 @@ it('shows automatic hints, runs a citation check, and opens the quoted source', 
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'How fast?{Enter}');
-  await user.click(await screen.findByText('自动检查 · 1 处提示'));
-  expect(screen.getAllByText('数字 41.0 没有出现在所引原文中').length).toBe(1);
-  await user.click(screen.getByRole('button', { name: '核查引用' }));
-  const panel = await screen.findByRole('region', { name: '引用核查' });
+  await user.click(await screen.findByText('Automatic checks · 1 note'));
+  expect(screen.getAllByText('Not in the cited text: 41.0').length).toBe(1);
+  await user.click(screen.getByRole('button', { name: 'Check citations' }));
+  const panel = await screen.findByRole('region', { name: 'Citation check' });
   expect(calls[0]).toMatch(/\/conversations\/c\d+\/messages\/m\d+\/verification$/);
-  expect(within(panel).getByText('原文支持 1')).toBeTruthy();
-  expect(within(panel).getByText('与原文冲突 1')).toBeTruthy();
+  expect(within(panel).getByText('Supported 1')).toBeTruthy();
+  expect(within(panel).getByText('Conflicts with source 1')).toBeTruthy();
   expect(within(panel).getByText('BLEU score of 28.4')).toBeTruthy();
-  expect(within(panel).getByText('模型给出的引文在原文中找不到，没有采纳。')).toBeTruthy();
-  expect(within(panel).getByText(/不代表结论本身正确/).textContent).toContain('模型补充');
-  await user.click(within(panel).getByRole('button', { name: /\[1\] paper\.pdf · 第 8 页/ }));
+  expect(within(panel).getByText('The model’s quote is not in the source text, so it was not accepted.')).toBeTruthy();
+  expect(within(panel).getByText(/not whether the claim is true/).textContent).toContain('labelled as from the model');
+  await user.click(within(panel).getByRole('button', { name: /\[1\] paper\.pdf · p\. 8/ }));
   expect(screen.getByText('PDF page 8')).toBeTruthy();
-  expect(within(panel).getByRole('button', { name: '重新核查' })).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: 'Check again' })).toBeTruthy();
 });
 
 it('reports a failed check without showing a verdict', async () => {
@@ -68,8 +68,8 @@ it('reports a failed check without showing a verdict', async () => {
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   await user.type(screen.getByRole('textbox'), 'How fast?{Enter}');
-  await user.click(await screen.findByRole('button', { name: '核查引用' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('核查失败');
-  expect(screen.queryByText('原文支持 1')).toBeNull();
-  expect(screen.getByRole('button', { name: '核查引用' })).toBeTruthy();
+  await user.click(await screen.findByRole('button', { name: 'Check citations' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Check failed');
+  expect(screen.queryByText('Supported 1')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check citations' })).toBeTruthy();
 });
