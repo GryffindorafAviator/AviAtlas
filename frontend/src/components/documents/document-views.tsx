@@ -32,10 +32,10 @@ export function DocumentTable({ docs, collections, reading, working, onProcess, 
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Name</TableHead>
-            <TableHead className="hidden md:table-cell">Type</TableHead>
-            <TableHead className="hidden text-right lg:table-cell">Pages</TableHead>
-            <TableHead className="hidden lg:table-cell">Added</TableHead>
-            <TableHead className="hidden xl:table-cell" title="Saved in this browser">Last read</TableHead>
+            <TableHead className="hidden @xl:table-cell">Type</TableHead>
+            <TableHead className="hidden text-right @3xl:table-cell">Pages</TableHead>
+            <TableHead className="hidden @3xl:table-cell">Added</TableHead>
+            <TableHead className="hidden @[52rem]:table-cell" title="Saved in this browser">Last read</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className="w-0 pr-4"><span className="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -49,14 +49,14 @@ export function DocumentTable({ docs, collections, reading, working, onProcess, 
                   <DocumentNotes doc={doc} collections={collections} />
                 </div>
               </TableCell>
-              <TableCell className="hidden text-muted-foreground md:table-cell">{formatNames[doc.source_format ?? 'pdf']}</TableCell>
-              <TableCell className="hidden text-right text-muted-foreground tabular-nums lg:table-cell">{doc.page_count ?? '—'}</TableCell>
-              <TableCell className="hidden text-muted-foreground lg:table-cell">{added(doc)}</TableCell>
-              <TableCell className="hidden text-muted-foreground xl:table-cell">{lastRead(reading.get(doc.document_id))}</TableCell>
+              <TableCell className="hidden text-muted-foreground @xl:table-cell">{formatNames[doc.source_format ?? 'pdf']}</TableCell>
+              <TableCell className="hidden text-right text-muted-foreground tabular-nums @3xl:table-cell">{doc.page_count ?? '—'}</TableCell>
+              <TableCell className="hidden text-muted-foreground @3xl:table-cell">{added(doc)}</TableCell>
+              <TableCell className="hidden text-muted-foreground @[52rem]:table-cell">{lastRead(reading.get(doc.document_id))}</TableCell>
               <TableCell><StatusBadge doc={doc} /></TableCell>
               <TableCell className="pr-4">
                 <div className="flex items-center justify-end gap-1">
-                  <span className="hidden sm:contents"><PrimaryAction doc={doc} working={working === doc.document_id} onProcess={() => onProcess(doc)} /></span>
+                  <span className="hidden @lg:contents"><PrimaryAction doc={doc} working={working === doc.document_id} onProcess={() => onProcess(doc)} /></span>
                   <DocumentMenu doc={doc} working={working === doc.document_id} onProcess={() => onProcess(doc)} onRemove={() => onRemove(doc)}
                     onDetails={() => onDetails(doc)} onCollections={() => onCollections(doc)} />
                 </div>
@@ -71,7 +71,7 @@ export function DocumentTable({ docs, collections, reading, working, onProcess, 
 
 export function DocumentGrid({ docs, collections, reading, working, onProcess, onRemove, onDetails, onCollections }: ViewProps) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+    <ul className="grid gap-4 @xl:grid-cols-2 @5xl:grid-cols-3">
       {docs.map(doc => (
         <li key={doc.document_id} className="flex">
           <Card className="w-full gap-3">

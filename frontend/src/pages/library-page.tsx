@@ -61,18 +61,18 @@ function FilterSelect<T extends string>({ label, value, options, onChange, disab
 function CollectionNav({ collections, active, onCreated }: { collections: Collection[]; active: string; onCreated: (c: Collection) => void }) {
   const item = 'flex shrink-0 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground';
   return (
-    <nav aria-label="Collections" className="flex min-w-0 flex-col gap-2 lg:w-56 lg:shrink-0">
-      <h2 className="hidden px-2.5 text-xs font-medium text-muted-foreground lg:block">Collections</h2>
-      <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
+    <nav aria-label="Collections" className="flex min-w-0 flex-col gap-2 @4xl:w-56 @4xl:shrink-0">
+      <h2 className="hidden px-2.5 text-xs font-medium text-muted-foreground @4xl:block">Collections</h2>
+      <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 @4xl:mx-0 @4xl:flex-col @4xl:overflow-visible @4xl:px-0 @4xl:pb-0">
         <li><Link to="/library" aria-current={!active ? 'page' : undefined} className={item}><span>All documents</span></Link></li>
         {collections.map(c => (
           <li key={c.collection_id} className="min-w-0">
-            <Link to={`/library?collection=${c.collection_id}`} aria-current={active === c.collection_id ? 'page' : undefined} className={cn(item, 'max-w-56 lg:max-w-none')}>
+            <Link to={`/library?collection=${c.collection_id}`} aria-current={active === c.collection_id ? 'page' : undefined} className={cn(item, 'max-w-56 @4xl:max-w-none')}>
               <span className="truncate">{c.name}</span><span className="text-xs text-muted-foreground tabular-nums">{c.document_count}</span>
             </Link>
           </li>
         ))}
-        <li className="shrink-0 lg:mt-1">
+        <li className="shrink-0 @4xl:mt-1">
           <CollectionNameDialog onSaved={onCreated}
             trigger={<Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground"><FolderPlus data-icon="inline-start" />New collection</Button>} />
         </li>
@@ -144,10 +144,10 @@ export function LibraryPage() {
           </UploadButton>
         </>} />
 
-      <div className="flex flex-col gap-6 lg:flex-row">
+      <div className="flex flex-col gap-6 @4xl:flex-row">
         <CollectionNav collections={collections} active={collectionId} onCreated={c => { toast.success(`Created “${c.name}”`); void reloadCollections(); navigate(`/library?collection=${c.collection_id}`); }} />
 
-        <section aria-label="Documents" className="flex min-w-0 flex-1 flex-col gap-4">
+        <section aria-label="Documents" className="@container flex min-w-0 flex-1 flex-col gap-4">
           {error && (
             <Alert variant="destructive">
               <AlertTitle>Couldn’t load documents</AlertTitle>

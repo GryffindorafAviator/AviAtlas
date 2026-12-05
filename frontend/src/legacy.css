@@ -87,15 +87,15 @@ p { line-height: 1.6; }
 .error { color: var(--red-warn); }
 .error { font-size: 12px; overflow-wrap: anywhere; margin-bottom: 10px; }
 .notice { font-size: 12px; }
-@media (max-width: 1050px) {
+/* Container queries (main content width), so the open sidebar is accounted for. */
+@container (max-width: 1050px) {
   .reader-toolbar h2 { display: none; }
-  .workspace { grid-template-columns: minmax(0,1fr) minmax(310px,1fr); }
+  .workspace { grid-template-columns: minmax(0,1fr) minmax(300px,0.9fr); }
 }
-@media (max-width: 760px) {
-  .library-toolbar { font-size: 12px; }
-  .workspace { display: flex; flex-direction: column; height: auto; min-height: 0; }
-  .reader { height: 60vh; min-height: 350px; }
-  .assistant { height: 620px; border-left: 0; border-top: 1px solid var(--bezel); }
+@container (max-width: 800px) {
+  .workspace { display: flex; flex-direction: column; flex: none; min-height: 0; }
+  .reader { height: 70svh; min-height: 360px; }
+  .assistant { height: 640px; border-left: 0; border-top: 1px solid var(--bezel); }
 }
 
 /* Collections reuse the reference's buttons and inset panels. */
@@ -145,7 +145,7 @@ p { line-height: 1.6; }
 .inspector-column li p { font-size: 12px; line-height: 1.7; margin: 8px 0 0; overflow-wrap: anywhere; color: var(--ink); }
 .inspector-column .text-button { font-size: 12px; padding: 4px 8px; }
 .both-tag { color: var(--amber-bright); }
-@media (max-width: 1050px) { .inspector-columns { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 1000px) { .inspector-columns { grid-template-columns: minmax(0, 1fr); } }
 .conversation-bar { display: flex; flex-shrink: 0; gap: 6px; align-items: center; padding: 8px 15px; background: var(--bg); border-bottom: 1px solid var(--bezel); }
 .conversation-bar select { flex: 1; min-width: 0; font-family: var(--font); font-size: 12px; padding: 5px 6px; background: var(--panel); color: var(--amber); border: 1px solid var(--bezel); border-radius: 3px; }
 .conversation-bar .btn { padding: 5px 9px; font-size: 12px; white-space: nowrap; }

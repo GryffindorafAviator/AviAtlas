@@ -36,7 +36,7 @@ export function ReaderPage() {
     </div>
   );
   return (
-    <div className="flex h-[calc(100svh-var(--header-height))] min-h-0 flex-col gap-4 p-4 md:p-6">
+    <div className="flex h-[calc(100svh-var(--header-height))] min-h-0 flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <PageHeader title={doc.title || doc.filename}
         description={[formatNames[doc.source_format ?? 'pdf'], doc.page_count ? plural(doc.page_count, 'page') : null].filter(Boolean).join(' · ')} />
       {/* Remount when the URL target changes (a citation opened from elsewhere). */}

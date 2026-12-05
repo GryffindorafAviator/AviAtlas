@@ -19,7 +19,8 @@ export function AppShell() {
       <AppHeader onSearch={() => setSearchOpen(true)} />
       <div className="flex min-h-0 flex-1">
         <AppSidebar />
-        <SidebarInset className="min-w-0">
+        {/* A size container: pages lay out by the space beside the sidebar, not the window width. */}
+        <SidebarInset className="@container min-w-0">
           <Outlet />
         </SidebarInset>
       </div>
