@@ -28,11 +28,12 @@ npm test
 | `src/components/layout/` | App shell: sidebar, header, theme menu, ⌘/Ctrl+K command menu |
 | `src/components/reader/` | Reader toolbar, PDF and text views, contents, thumbnails, document search |
 | `src/components/assistant/` | Answers (Markdown, math, citations), composer, conversation history and menu, verification |
+| `src/components/developer/` | Retrieval inspector and Q&A logs (Settings → Developer tools) |
 | `src/components/search/` | Discover results, preview, and scope picker |
 | `src/pages/` | One component per route |
 | `src/hooks/` | Data hooks (documents with 3 s status polling, collections) |
 | `src/api.ts` | API client, SSE reader, shared types |
-| `src/legacy.css` | Styles for components not yet rebuilt on the design system; shrinks each phase |
+| `src/legacy.css` | Remaining styles for the chunk editor; removed in phase 8 |
 
 ## Routes
 
@@ -43,7 +44,7 @@ npm test
 | `/reader/:documentId?page=&block=&conversation=` | Reader: contents, thumbnails, in-document search, Q&A, chunks; `page` or `block` opens at a cited location, otherwise the last page read |
 | `/discover?q=&method=&collection=&documents=` | Passage search; scope is a collection or comma-separated document ids |
 | `/assistant?conversation=`, or `?collection=` / `?documents=` with optional `q=&send=1` | Conversation workspace; a new conversation takes its scope from the URL, and `send=1` asks `q` once |
-| `/settings?section=developer&tool=logs` | Appearance; developer tools (retrieval inspector, Q&A logs) |
+| `/settings?section=` (`reading`, `developer`) `&tool=logs` | Theme and text size; reading defaults; developer tools (scores, retrieval inspector, Q&A logs) |
 
 Notebook, Connections, and Learning are listed as unavailable.
 

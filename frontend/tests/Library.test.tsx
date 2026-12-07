@@ -124,7 +124,6 @@ it('browses Q&A logs, expands an entry, filters, and clears', async () => {
     if (url === '/api/v1/logs' && options?.method === 'DELETE') return new Response(null, { status: 204 });
     return json({ detail: 'unexpected' }, 500);
   }));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = userEvent.setup();
   renderApp('/settings?section=developer&tool=logs');
   await user.click(await screen.findByRole('button', { name: /And torque\?/ }));
@@ -137,9 +136,11 @@ it('browses Q&A logs, expands an entry, filters, and clears', async () => {
   await user.click(screen.getByRole('link', { name: 'Settings' }));
   await user.click(screen.getByRole('tab', { name: 'Developer tools' }));
   await user.click(screen.getByRole('tab', { name: 'Q&A logs' }));
-  await user.selectOptions(await screen.findByLabelText('Status'), 'failed');
+  await user.click(await screen.findByRole('combobox', { name: 'Status' }));
+  await user.click(await screen.findByRole('option', { name: 'Failed' }));
   expect(await screen.findByText('Broken?')).toBeTruthy();
   expect(screen.queryByText('And torque?')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Clear logs' }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear logs' }));
   expect(calls.some(c => c.url === '/api/v1/logs' && c.body === 'DELETE')).toBe(true);
 });

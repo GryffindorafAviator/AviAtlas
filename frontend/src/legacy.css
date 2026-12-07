@@ -25,24 +25,16 @@
 select:not([aria-hidden]) { font: 13px/1.4 var(--font-sans); color: var(--foreground); background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-md); padding: 5px 8px; }
 h2, h3 { font-weight: 600; }
 p { line-height: 1.6; }
-.library-toolbar { display: flex; justify-content: space-between; gap: 12px; margin: 15px 0 10px; font-size: 12px; color: var(--amber-dim); }
-.status { display: inline-flex; gap: 7px; align-items: center; font-size: 12px; white-space: nowrap; color: var(--amber); }
 .status-indexed { color: var(--green-ok); }
 .status-failed { color: var(--red-warn); }
-.empty { text-align: center; padding: 50px 20px; }
-.empty h3 { font-size: 18px; margin-bottom: 15px; }
-.empty p { font-size: 13px; margin-bottom: 20px; }
-.pagination { display: flex; gap: 16px; align-items: center; justify-content: center; margin-top: 20px; }
 .placeholder { padding: 40px 0; text-align: center; font-size: 13px; }
 .eyebrow { font-size: 12px; color: var(--amber-dim); }
 .source-number { border: 1px solid var(--bezel); padding: 2px 5px; }
-.source-name { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .error { color: var(--red-warn); }
 .error { font-size: 12px; overflow-wrap: anywhere; margin-bottom: 10px; }
 .notice { font-size: 12px; }
 
 /* Collections reuse the reference's buttons and inset panels. */
-.collection-actions { display: flex; gap: 7px; }
 .collection-actions .btn { padding: 5px 8px; font-size: 12px; }
 
 /* Library views, search, and source-aware answers */
@@ -50,20 +42,7 @@ p { line-height: 1.6; }
 .mode-toggle .btn { padding: 5px 10px; font-size: 12px; }
 
 /* Retrieval scores and inspector */
-.inspector-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 14px; margin: 14px 0; }
-.inspector-summary p { font-size: 12px; margin: 6px 0 0; line-height: 1.9; }
-.inspector-summary code { font-family: var(--font-lcd); border: 1px solid var(--bezel); padding: 1px 5px; margin-right: 5px; }
-.timing { display: inline-block; margin-right: 10px; white-space: nowrap; }
-.inspector-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.inspector-columns.single { grid-template-columns: minmax(0, 1fr); }
-.inspector-column h3 { font-size: 12px; margin: 0 0 8px; color: var(--amber-bright); }
-.inspector-column h3 span { color: var(--amber-dim); font-weight: normal; }
-.inspector-column ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.inspector-column li { padding: 10px; }
-.inspector-column li.in-both { border-color: var(--amber); }
-.inspector-column li p { font-size: 12px; line-height: 1.7; margin: 8px 0 0; overflow-wrap: anywhere; color: var(--ink); }
 .inspector-column .text-button { font-size: 12px; padding: 4px 8px; }
-.both-tag { color: var(--amber-bright); }
 @container (max-width: 1000px) { .inspector-columns { grid-template-columns: minmax(0, 1fr); } }
 .conversation-bar .btn { padding: 5px 9px; font-size: 12px; white-space: nowrap; }
 .format-tag { display: inline-block; font-size: 12px; border: 1px solid var(--bezel); border-radius: 3px; padding: 1px 5px; margin-right: 6px; }
@@ -84,22 +63,8 @@ p { line-height: 1.6; }
 .orphans { margin-bottom: 16px; display: grid; gap: 10px; }
 .orphans h3 { color: var(--red-warn); font-size: 13px; margin: 0; }
 .candidate { border-left: 1px solid var(--bezel); padding-left: 8px; margin: 6px 0; }
-.logs-panel { margin-top: 10px; }
-.log-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 140px minmax(0, 1fr) auto auto auto auto; gap: 10px; align-items: center; width: 100%; padding: 8px 10px; font-size: 12px; cursor: pointer; }
-.log-row:focus-visible { outline: 2px solid var(--amber); }
-.log-question { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--amber-bright); }
-.log-time { color: var(--amber-dim); }
-.log-detail { padding: 4px 12px 12px; }
-.log-facts { display: grid; grid-template-columns: 70px 1fr; gap: 4px 10px; font-size: 12px; margin: 0 0 10px; }
-.log-facts dt { color: var(--amber-dim); }
-.log-facts dd { margin: 0; overflow-wrap: anywhere; }
-.log-sources li { padding: 8px 10px; }
 .verification-head .btn { padding: 5px 10px; font-size: 12px; }
 
 /* Inspector, logs, and answer-mode toggles (rebuilt in phases 6–7) */
 .mode-toggle .btn.is-active { color: var(--amber-bright); border-color: var(--amber); background: var(--bg); }
-.search-form { display: flex; gap: 10px; }
 .search-form .input { flex: 1; min-width: 0; font-size: 13px; }
-.search-hit-meta { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--amber-dim); }
-.search-hit-meta .source-name { color: var(--amber-bright); }
-.search-form select { flex-shrink: 0; font-size: 12px; }

@@ -28,3 +28,8 @@ export function recordReading(documentId: string, position: { page?: number; pag
 export function forgetReading(documentIds: string[]) {
   save(readingHistory().filter(e => !documentIds.includes(e.documentId)));
 }
+
+/** Forget every document's last visit and page on this device. */
+export function clearReading() {
+  try { localStorage.removeItem(KEY); } catch { /* storage disabled */ }
+}
