@@ -20,27 +20,18 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useElementSize } from '@/hooks/use-element-size';
 import { plural } from '@/lib/format';
 import { sourceBoxes, type PdfDocument } from '@/lib/pdf';
+import { readZoom, setZoomPreference } from '@/lib/preferences';
 import { cn } from 'cn';
 
 const MAX_SELECTION = 2000;
 const statusNames: Record<string, string> = { uploaded: 'Pending', queued: 'Queued', parsing: 'Parsing', indexing: 'Indexing', indexed: 'Ready', failed: 'Failed', deleting: 'Deleting' };
 const NARROW = 768;
-const ZOOM_KEY = 'aviatlas-reader-zoom';
 
 /** Selected text inside `box`, normalized and capped, or null. */
 function selectedText(box: HTMLElement | null) {
   const selected = window.getSelection(), text = selected?.toString().replace(/\s+/g, ' ').trim();
   if (!text || !selected?.anchorNode || !box?.contains(selected.anchorNode)) return null;
   return text.slice(0, MAX_SELECTION);
-}
-
-function savedZoom(): Zoom {
-  try {
-    const value = JSON.parse(localStorage.getItem(ZOOM_KEY) ?? 'null');
-    if (value?.fit === 'width' || value?.fit === 'page') return { fit: value.fit };
-    if (typeof value?.scale === 'number' && value.scale > 0) return { scale: value.scale };
-  } catch { /* fall through */ }
-  return { fit: 'width' };
 }
 
 /** Rendered page width for a zoom mode, given the free space in the page area. */
@@ -96,7 +87,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const isPdf = (doc.source_format ?? 'pdf') === 'pdf', ready = canAsk(doc);
   const [page, setPage] = useState(initialPage), [pages, setPages] = useState(0);
   const [pdf, setPdf] = useState<PdfDocument | null>(null), [pageSize, setPageSize] = useState<{ width: number; height: number } | null>(null);
-  const [zoom, setZoomState] = useState<Zoom>(savedZoom);
+  const [zoom, setZoomState] = useState<Zoom>(readZoom);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [cited, setCited] = useState<string[]>(initialBlock ? [initialBlock] : []);
   const [selection, setSelection] = useState<Selection | null>(initialSelection ?? null);
@@ -132,10 +123,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   });
 
   const jump = (p: number) => { if (pages) setPage(Math.max(1, Math.min(pages, p))); };
-  function setZoom(next: Zoom) {
-    setZoomState(next);
-    try { localStorage.setItem(ZOOM_KEY, JSON.stringify(next)); } catch { /* storage disabled */ }
-  }
+  function setZoom(next: Zoom) { setZoomState(next); setZoomPreference(next); }
   const width = Math.max(120, Math.floor(pageWidth(zoom, stageSize, pageSize)));
   const percent = pageSize && (stageSize.width || 'scale' in zoom) ? Math.round(width / pageSize.width * 100) : null;
 

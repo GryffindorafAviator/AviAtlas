@@ -41,6 +41,12 @@ Phase 6, Assistant:
 - The Reader's Ask panel shares the same pieces: conversation picker, rename, delete with confirmation.
 - Fixed: model output with `\[ … \]` followed by citations no longer breaks math rendering; KaTeX CSS now matches the renderer version.
 
+Phase 7, Settings:
+- Appearance: theme and text size (small, default, large), applied before first paint.
+- Reading: the zoom PDFs open with (shared with the Reader), reopening where you left off, and clearing this device's reading history.
+- Developer tools: the score switch, and the retrieval inspector and Q&A logs rebuilt on the design system; clearing logs asks in a dialog.
+- No model, retrieval, or storage settings: the backend has no configuration endpoint, so they would not take effect.
+
 Polish:
 - Cards, the Library table, and older panels sit on the tinted surface instead of white; selected toggles use the Selected colour.
 - Not-found pages no longer overflow; a missing document says so instead of showing the HTTP error.

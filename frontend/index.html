@@ -6,13 +6,15 @@
     <meta name="description" content="AviAtlas: read your documents, ask questions, and trace every answer to its source." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>AviAtlas</title>
-    <!-- Apply the saved theme before first paint; keep the key in sync with src/components/theme-provider.tsx. -->
+    <!-- Apply the saved theme and text size before first paint; keys match theme-provider.tsx and lib/preferences.ts. -->
     <script>
       try {
         var t = localStorage.getItem('aviatlas-theme');
         var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        var size = localStorage.getItem('aviatlas-text-size');
+        if (size === 'small' || size === 'large') document.documentElement.dataset.textSize = size;
       } catch (e) {}
     </script>
   </head>

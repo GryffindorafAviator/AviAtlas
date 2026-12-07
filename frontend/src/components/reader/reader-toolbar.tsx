@@ -7,7 +7,8 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-export type Zoom = { fit: 'width' | 'page' } | { scale: number };
+import type { Zoom } from '@/lib/preferences';
+export type { Zoom };
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Icon button with a tooltip; the label is also its accessible name. */

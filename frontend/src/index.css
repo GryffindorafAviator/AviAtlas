@@ -145,6 +145,9 @@
   html {
     @apply font-sans antialiased;
   }
+  /* Settings → Appearance → Text size; rem-based sizes scale with it. */
+  html[data-text-size='small'] { font-size: 93.75%; }
+  html[data-text-size='large'] { font-size: 112.5%; }
   body {
     @apply bg-background text-foreground;
   }

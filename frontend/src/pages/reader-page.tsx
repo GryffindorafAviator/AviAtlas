@@ -8,6 +8,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocument } from '@/hooks/use-document';
 import type { ReaderArrival } from '@/lib/nav';
+import { resumeReading } from '@/lib/preferences';
 import { readingHistory, recordReading } from '@/lib/reading';
 
 /** Focus mode also folds the app sidebar away, and puts it back as it was. */
@@ -28,7 +29,7 @@ export function ReaderPage() {
   const { doc, error, missing } = useDocument(documentId);
   const onFocusMode = useSidebarFocus();
   // Without an explicit page, reopen where this device last left off.
-  const [lastPage] = useState(() => readingHistory().find(e => e.documentId === documentId)?.page);
+  const [lastPage] = useState(() => resumeReading() ? readingHistory().find(e => e.documentId === documentId)?.page : undefined);
   const block = params.get('block') ?? undefined;
   const page = Math.max(1, Number(params.get('page')) || (block ? 1 : lastPage ?? 1));
   const conversation = params.get('conversation') ?? undefined;
