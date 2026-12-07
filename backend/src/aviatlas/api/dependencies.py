@@ -78,8 +78,8 @@ def _build_services() -> Services:
         VerificationService(conversations, SQLiteVerificationRepository(repository), answerer),
     )
 
-    services.documents.repair_records()
     services.documents.recover_interrupted()
+    services.documents.repair_records()
     services.documents.resume_deletions()
     services.documents.rebuild_keyword_indexes()
     services.conversations.recover_interrupted()

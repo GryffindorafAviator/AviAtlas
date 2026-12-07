@@ -42,6 +42,8 @@ class DocumentRecord(BaseModel):
     filename: str
     filepath: Path | None = None
     title: Optional[str] = None
+    processing_version: int = 0
+    generation_id: UUID | None = None
     status: DocumentStatus = "uploaded"
     uploaded_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     parsed_at: Optional[datetime] = None
@@ -82,6 +84,7 @@ class DocumentRegistry:
 
     def __init__(self):
         self._store: Dict[UUID, DocumentRecord] = {}
+        self._publications: dict[UUID, dict] = {}
 
     def register(self, filename: str, filepath: Path | str | None = None) -> DocumentRecord:
         """Register a new document and return its record."""
@@ -114,10 +117,22 @@ class DocumentRegistry:
 
     def delete(self, doc_id: UUID) -> None:
         self._store.pop(doc_id, None)
+        self._publications.pop(doc_id, None)
 
     def all_records(self) -> List[DocumentRecord]:
         """Return all known document records."""
         return list(self._store.values())
+
+    def stage_publication(self, document_id: UUID, payload: dict) -> None:
+        from copy import deepcopy
+        self._publications[document_id] = deepcopy(payload)
+
+    def pending_publications(self) -> list[tuple[UUID, dict]]:
+        from copy import deepcopy
+        return deepcopy(list(self._publications.items()))
+
+    def finish_publication(self, document_id: UUID) -> None:
+        self._publications.pop(document_id, None)
 
     def update_index(
         self,

@@ -37,7 +37,8 @@ current single-process service.
 
 - Library filters currently load snapshots before filtering. Database-side indexing
   and queries will be needed for large libraries.
-- Phase 1 still needs stronger atomic index publication and version tracking.
+- Phase 1 now has journaled reprocessing publication and generation identifiers;
+  durable task scheduling and chunk-edit publication recovery remain outstanding.
 - URL acquisition, temporary resources, notes/annotations, MCP/Notion export,
   durable background jobs and production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
@@ -55,5 +56,47 @@ its indexes are cleaned up instead of serving inconsistent artifacts.
 Fault-injection tests cover each publication step and rollback failure. This is
 exception recovery within the existing single-process service, not an atomic
 transaction across Chroma and SQLite: abrupt process termination during a switch
-still requires generation-based publication or a durable recovery journal.
+was addressed by the durable recovery journal described below.
 Rollback temporarily retains the old document's vectors in memory.
+
+
+## Phase 1 follow-up: durable publication recovery
+
+Document summaries now include `processing_version` and `generation_id`. Existing
+snapshots default to version 0 with no generation; each successfully published
+parse increments the version and assigns a UUID. Failed processing preserves the
+previous identifiers when rollback succeeds. This identifies processing outputs,
+not historical original-file revisions, and does not retain every past version.
+
+An additive, idempotent SQLite schema initialization creates
+`document_publications`, with one pending JSON payload per document and cascading
+deletion. Before switching serving indexes, the service commits the full target
+snapshot, model identity, vectors and correction attachments to this journal.
+The entry is removed only after publication completes or handled failure cleanup
+finishes. No embedding provider credentials are stored in the journal.
+
+Startup replays pending publications before repair, interrupted-task recovery and
+vector garbage collection. Replay replaces both indexes, repairs correction
+attachments and persists the target snapshot, then clears the journal. A crash
+at any replay step can be retried. Recovery errors abort service initialization
+and retain the journal so requests cannot use partially recovered state.
+Before a target is journaled, the previous interrupted-processing policy remains
+in effect. After journaling, abrupt termination completes the prepared target on
+restart; ordinary handled exceptions still attempt the previous-version rollback.
+
+Tests use fresh Python processes and `os._exit` after journal commit, vector
+replacement, keyword replacement, document persistence and journal removal.
+They verify generation identity, both indexes, obsolete collection cleanup and
+repeated recovery without re-embedding. Other tests cover recovery retries,
+first-processing recovery, correction links and journal deletion with documents.
+
+Limitations: one API process remains required. Chroma and SQLite do not share a
+transaction; the journal provides restart recovery, not simultaneous cross-store
+commit. The journal temporarily duplicates a document snapshot and its vectors,
+so storage grows with the largest in-flight document. Chunk edits use a separate
+workflow and are not covered by this reprocessing journal. Power-loss/filesystem
+corruption and multi-process coordination are outside these tests.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **176 passed**.
+`git diff --check` passed. No retrieval or generation strategy changed, so no new
+quality benchmark is claimed.

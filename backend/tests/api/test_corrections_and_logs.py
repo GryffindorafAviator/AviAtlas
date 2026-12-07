@@ -311,3 +311,32 @@ def test_index_guard_lets_readers_share_and_writers_go_first():
     for t in threads:
         t.join(1)
     assert order == ['write', 'read']
+
+
+def test_publication_recovery_restores_correction_links(lib, monkeypatch):
+    doc = lib.add()
+    heat = heat_chunk(lib.chunks(doc))
+    lib.patch(doc, heat['chunk_id'], text='Corrected torque text.')
+    before = lib.docs.get(UUID(doc))
+    persist = lib.docs.corrections.set_attachments
+    class Interrupted(BaseException):
+        pass
+    def stop(attachments):
+        persist(attachments)
+        raise Interrupted()
+    monkeypatch.setattr(lib.docs.corrections, 'set_attachments', stop)
+    with pytest.raises(Interrupted):
+        lib.reprocess(doc)
+    assert len(lib.repo.pending_publications()) == 1
+    monkeypatch.setattr(lib.docs.corrections, 'set_attachments', persist)
+    lib.docs.recover_interrupted()
+    after = lib.chunks(doc)
+    moved = next(c for c in after['chunks'] if c['edited'])
+    assert moved['content'] == 'Corrected torque text.'
+    assert moved['chunk_id'] != heat['chunk_id']
+    assert after['orphaned'] == []
+    correction = lib.docs.corrections.get(UUID(moved['correction_id']))
+    assert str(correction.chunk_id) == moved['chunk_id']
+    assert lib.search(doc, 'torque')[0]['chunk_id'] == moved['chunk_id']
+    assert lib.docs.get(UUID(doc)).processing_version == before.processing_version + 1
+    assert lib.repo.pending_publications() == []

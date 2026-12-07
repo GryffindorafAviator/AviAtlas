@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
 from threading import Lock, RLock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from aviatlas.chunking.anchors import occurrences
 from aviatlas.retrieval.guard import index_guard
@@ -236,6 +236,7 @@ class DocumentService:
         return rebuilt
 
     def recover_interrupted(self) -> None:
+        self.recover_publications()
         # One server process only: any in-flight records belong to the previous run.
         for record in self.repository.all_records():
             if record.status in {"queued", "parsing", "indexing"} and record.indexed_chunks and self._indexes_ready(record):
@@ -334,43 +335,48 @@ class DocumentService:
             self.repository.save(record)
             included = [c for c in chunks if not c.excluded]
             vectors = self.embedder.encode([c.resolved_text for c in included])
-            with index_guard.write():  # searches wait for the switch instead of seeing half of it
+            candidate = record.model_copy(deep=True)
+            candidate.blocks, candidate.chunks = parsed.blocks, chunks
+            candidate.title = record.metadata.get("user_title", parsed.metadata.title)
+            metadata = parsed.metadata.model_dump()
+            for field in ("authors", "tags"):
+                if f"user_{field}" in record.metadata:
+                    metadata[field] = record.metadata[f"user_{field}"]
+            metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
+            candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
+            candidate.parsed_at = datetime.now(timezone.utc)
+            candidate.processing_version = record.processing_version + 1
+            candidate.generation_id = uuid4()
+            candidate.set_status("indexed")
+            candidate.metadata.pop("last_error", None)
+            publication = {
+                "record": candidate.model_dump(mode="json"), "model": self.embedder.model_name,
+                "vectors": [[float(value) for value in vector] for vector in vectors],
+                "attachments": {str(key): str(value) if value else None for key, value in attachments.items()},
+            }
+            with index_guard.write():
                 old_ids = [c.id for c in backup.indexed_chunks] if backup else []
                 old_vectors = self.vectors.vectors(document_id, old_ids) if backup else {}
                 if backup and len(old_vectors) != len(old_ids):
                     raise DocumentNotReady("Previous vectors are incomplete; reprocessing cannot safely publish.")
+                # Commit the complete target before touching either serving index.
+                self.repository.stage_publication(document_id, publication)
                 try:
                     writing = True
-                    self.vectors.replace(document_id, [c.id for c in included], vectors, model_name=self.embedder.model_name)
-                    self._write_keywords(document_id, included)
-                    record.blocks = parsed.blocks
-                    record.chunks = chunks
-                    record.title = record.metadata.get("user_title", parsed.metadata.title)
-                    metadata = parsed.metadata.model_dump()
-                    for field in ("authors", "tags"):
-                        if f"user_{field}" in record.metadata:
-                            metadata[field] = record.metadata[f"user_{field}"]
-                    # Formats detected at upload win over parser defaults; a missing field keeps the stored value.
-                    metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
-                    record.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
-                    record.parsed_at = datetime.now(timezone.utc)
-                    record.set_status("indexed")
-                    record.metadata.pop("last_error", None)
-                    self.repository.save(record)
+                    self._publish(publication)
+                    self.repository.finish_publication(document_id)
+                    record = candidate
                 except Exception:
                     if backup:
-                        # Restore all serving artifacts while readers still hold off.
-                        # If rollback itself fails, the outer handler marks the document
-                        # failed rather than allowing mismatched artifacts to serve.
                         self.vectors.replace(document_id, old_ids, [old_vectors[c] for c in old_ids],
                                              model_name=self.embedder.model_name)
                         self._write_keywords(document_id, backup.indexed_chunks)
                         self.repository.save(backup)
+                        self._restore_attachments(backup)
+                        self.repository.finish_publication(document_id)
                         record = backup
                         writing = False
                     raise
-            if self.corrections is not None:
-                self.corrections.set_attachments(attachments)
         except Exception as exc:
             logger.exception("Document processing failed: %s", document_id)
             if previous and not writing:
@@ -386,12 +392,48 @@ class DocumentService:
                 self.repository.save(record)
                 try:
                     self._delete_indexes(document_id)
+                    self.repository.finish_publication(document_id)
                 except Exception:
                     logger.exception("Failed to clean up index: %s", document_id)
             raise DocumentProcessingFailed(
                 "Document processing failed. Check server logs and retry parsing."
             ) from exc
         return ParseResult(document_id, record.status, len(parsed.blocks), len(chunks))
+
+    def _restore_attachments(self, record: DocumentRecord) -> None:
+        if self.corrections is not None:
+            attached = {c.correction_id: c.id for c in record.chunks if c.correction_id}
+            self.corrections.set_attachments({c.correction_id: attached.get(c.correction_id)
+                                             for c in self.corrections.for_document(record.id)})
+
+    def _publish(self, publication: dict) -> None:
+        """Idempotent replay; caller holds the index write lock."""
+        candidate = DocumentRecord.model_validate(publication["record"])
+        ids = [c.id for c in candidate.indexed_chunks]
+        self.vectors.replace(candidate.id, ids, publication["vectors"], model_name=publication["model"])
+        self._write_keywords(candidate.id, candidate.indexed_chunks)
+        if self.corrections is not None:
+            self.corrections.set_attachments({UUID(key): UUID(value) if value else None
+                                             for key, value in publication["attachments"].items()})
+        self.repository.save(candidate)
+
+    def recover_publications(self) -> int:
+        """Finish durable targets before normal startup recovery or index garbage collection.
+
+        Errors deliberately abort initialization and retain the journal for the next
+        attempt; requests must not observe a partly recovered generation.
+        """
+        recovered = 0
+        for document_id, publication in self.repository.pending_publications():
+            with self._lock_for(document_id), index_guard.write():
+                if self.repository.get(document_id) is not None:
+                    candidate = DocumentRecord.model_validate(publication["record"])
+                    if candidate.id != document_id:
+                        raise ValueError("Publication document identity mismatch.")
+                    self._publish(publication)
+                    recovered += 1
+                self.repository.finish_publication(document_id)
+        return recovered
 
     def _indexes_ready(self, record: DocumentRecord) -> bool:
         ids = [c.id for c in record.indexed_chunks]

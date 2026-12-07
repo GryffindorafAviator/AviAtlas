@@ -116,6 +116,9 @@ def test_reprocess_publication_failure_restores_serving_version(tmp_path, failur
         return
     assert kept.status == 'indexed'
     assert kept.title == original.title
+    assert kept.processing_version == original.processing_version
+    assert kept.generation_id == original.generation_id
+    assert repository.pending_publications() == []
     assert kept.blocks == original.blocks and kept.chunks == original.chunks
     assert 'previous version is still in use' in kept.metadata['last_error']
     vectors.ensure_ready(record.id, ids, model_name=embedder.model_name)

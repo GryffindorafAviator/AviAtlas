@@ -1,4 +1,5 @@
 """Durable document snapshots using SQLite and Pydantic JSON serialization."""
+import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,9 @@ class SQLiteDocumentRepository:
         with self.connect() as connection:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+            connection.execute("CREATE TABLE IF NOT EXISTS document_publications ("
+                               "document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE, "
+                               "payload TEXT NOT NULL)")
 
     @contextmanager
     def connect(self):
@@ -55,3 +59,18 @@ class SQLiteDocumentRepository:
         with self.connect() as connection:
             rows = connection.execute("SELECT payload FROM documents ORDER BY rowid").fetchall()
         return [DocumentRecord.model_validate_json(row[0]) for row in rows]
+
+    def stage_publication(self, document_id: UUID, payload: dict) -> None:
+        with self.connect() as connection:
+            connection.execute("INSERT INTO document_publications VALUES (?, ?) "
+                               "ON CONFLICT(document_id) DO UPDATE SET payload=excluded.payload",
+                               (str(document_id), json.dumps(payload, allow_nan=False)))
+
+    def pending_publications(self) -> list[tuple[UUID, dict]]:
+        with self.connect() as connection:
+            rows = connection.execute("SELECT document_id, payload FROM document_publications ORDER BY rowid").fetchall()
+        return [(UUID(key), json.loads(payload)) for key, payload in rows]
+
+    def finish_publication(self, document_id: UUID) -> None:
+        with self.connect() as connection:
+            connection.execute("DELETE FROM document_publications WHERE document_id=?", (str(document_id),))

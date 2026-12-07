@@ -194,6 +194,7 @@ def post_message(conversation_id: UUID, request: MessageRequest, services: Servi
 def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
     return DocumentSummary(
         document_id=record.id, filename=record.filename, title=record.title,
+        processing_version=record.processing_version, generation_id=record.generation_id,
         status=record.status, uploaded_at=record.uploaded_at,
         last_updated_at=record.last_updated_at, parsed_at=record.parsed_at,
         indexed_at=record.indexed_at, page_count=record.metadata.get("page_count"),

@@ -76,6 +76,8 @@ class ReadingProgress(ReadingProgressInput):
 
 class DocumentSummary(BaseModel):
     document_id: UUID
+    processing_version: int = 0
+    generation_id: UUID | None = None
     filename: str
     title: str | None = None
     status: str
