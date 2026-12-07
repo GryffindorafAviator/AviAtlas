@@ -7,6 +7,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocument } from '@/hooks/use-document';
+import { useTitle } from '@/hooks/use-title';
 import type { ReaderArrival } from '@/lib/nav';
 import { resumeReading } from '@/lib/preferences';
 import { readingHistory, recordReading } from '@/lib/reading';
@@ -28,6 +29,7 @@ export function ReaderPage() {
   const arrival = (useLocation().state ?? {}) as ReaderArrival;
   const { doc, error, missing } = useDocument(documentId);
   const onFocusMode = useSidebarFocus();
+  useTitle(doc ? doc.title || doc.filename : error ? 'Document not found' : 'Reader');
   // Without an explicit page, reopen where this device last left off.
   const [lastPage] = useState(() => resumeReading() ? readingHistory().find(e => e.documentId === documentId)?.page : undefined);
   const block = params.get('block') ?? undefined;

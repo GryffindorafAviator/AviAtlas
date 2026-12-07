@@ -225,7 +225,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
           onOpenSource={openSource} canOpen={isPdf ? !!pages : true}
         />
       </TabsContent>
-      <TabsContent value="chunks" className="flex min-h-0 flex-1 flex-col [&>.chunk-stage]:bg-card">
+      <TabsContent value="chunks" className="flex min-h-0 flex-1 flex-col">
         <ChunkEditor doc={doc} onLocate={locate} />
       </TabsContent>
     </Tabs>

@@ -9,7 +9,7 @@ import { futureNav, isActivePath, primaryNav } from '@/lib/nav';
 export function AppSidebar() {
   const { pathname } = useLocation();
   return (
-    <Sidebar collapsible="icon" aria-label="Main navigation" className="top-(--header-height) h-[calc(100svh-var(--header-height))]!">
+    <Sidebar collapsible="icon" role="navigation" aria-label="Main navigation" className="top-(--header-height) h-[calc(100svh-var(--header-height))]!">
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>

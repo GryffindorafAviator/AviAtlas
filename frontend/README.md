@@ -30,10 +30,10 @@ npm test
 | `src/components/assistant/` | Answers (Markdown, math, citations), composer, conversation history and menu, verification |
 | `src/components/developer/` | Retrieval inspector and Q&A logs (Settings → Developer tools) |
 | `src/components/search/` | Discover results, preview, and scope picker |
-| `src/pages/` | One component per route |
-| `src/hooks/` | Data hooks (documents with 3 s status polling, collections) |
+| `src/pages/` | One component per route, each loaded as its own chunk |
+| `src/hooks/` | Data hooks (documents with 3 s status polling, collections, chat) |
+| `src/lib/` | Formatting, navigation, preferences, reading history, PDF helpers |
 | `src/api.ts` | API client, SSE reader, shared types |
-| `src/legacy.css` | Remaining styles for the chunk editor; removed in phase 8 |
 
 ## Routes
 
@@ -53,4 +53,5 @@ Notebook, Connections, and Learning are listed as unavailable.
 - Upload, then open the document; PDFs can be read before indexing completes. Ready means it can be asked.
 - In the Reader, select text to ask about it; Enter sends, Shift+Enter adds a line. Answers stream; Stop keeps the partial answer.
 - Citations open the cited page (PDF) or block (other formats). Check citations runs model verification of each claim.
-- The theme and reading positions (Home → Continue reading) are saved in this browser only.
+- Theme, text size, PDF zoom, score display, and reading positions (Home → Continue reading) are saved in this browser only.
+- Accessibility: skip link, page titles per route, landmarks, visible focus, reduced motion respected; status is never shown by colour alone.

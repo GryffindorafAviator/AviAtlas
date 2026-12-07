@@ -44,7 +44,7 @@ it('searches the library and opens a result from another page of the list at its
   renderApp('/library');
   await screen.findByText('listed.pdf');
   await user.click(screen.getByRole('link', { name: 'Discover' }));
-  await user.type(screen.getByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
+  await user.type(await screen.findByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
   const passage = await screen.findByRole('button', { name: 'Preview passage from other.pdf' });
   expect(passage.textContent).toBe('Rotation evidence');
   expect(passage.querySelector('mark')!.textContent).toBe('Rotation');

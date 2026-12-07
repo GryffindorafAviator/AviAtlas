@@ -47,6 +47,12 @@ Phase 7, Settings:
 - Developer tools: the score switch, and the retrieval inspector and Q&A logs rebuilt on the design system; clearing logs asks in a dialog.
 - No model, retrieval, or storage settings: the backend has no configuration endpoint, so they would not take effect.
 
+Phase 8, hardening:
+- Pages load as separate chunks: the initial script drops from 1.58 MB to 0.50 MB; the PDF viewer and answer rendering load only where used.
+- Chunk editor rebuilt on the design system; the transitional `legacy.css` is gone. Discarding a correction asks in a dialog.
+- Accessibility: skip link, a title per page, the sidebar as a navigation landmark, card titles as headings, no stray dialog heading, no skipped heading level in answers.
+- Links inside a PDF turn to their page when the file defines the destination.
+
 Polish:
 - Cards, the Library table, and older panels sit on the tinted surface instead of white; selected toggles use the Selected colour.
 - Not-found pages no longer overflow; a missing document says so instead of showing the HTTP error.

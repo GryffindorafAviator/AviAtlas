@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useCollections } from '@/hooks/use-collections';
+import { useTitle } from '@/hooks/use-title';
 import { plural } from '@/lib/format';
 import { sourceHref } from '@/lib/nav';
 import {
@@ -144,6 +145,7 @@ type Section = typeof SECTIONS[number];
  * the backend exposes no configuration endpoint, and a setting that doesn't take effect would mislead.
  */
 export function SettingsPage() {
+  useTitle('Settings');
   const [params, setParams] = useSearchParams();
   const section: Section = SECTIONS.includes(params.get('section') as Section) ? params.get('section') as Section : 'appearance';
   const tool = params.get('tool') === 'logs' ? 'logs' : 'inspector';

@@ -22,6 +22,7 @@ import { useDocuments } from '@/hooks/use-documents';
 import { plural, timeAgo } from '@/lib/format';
 import { readerHref } from '@/lib/nav';
 import { forgetReading, readingHistory, type ReadingEntry } from '@/lib/reading';
+import { useTitle } from '@/hooks/use-title';
 
 const CONTINUE_LIMIT = 4, RECENT_LIMIT = 5, CONVERSATION_LIMIT = 6;
 const noop = () => undefined;
@@ -29,6 +30,7 @@ const docName = (doc: Pick<Doc, 'title' | 'filename'>) => doc.title || doc.filen
 
 /** ui-design.md §5.1. Every section shows real data or says plainly that there is none yet. */
 export function HomePage() {
+  useTitle('Home');
   const { docs, total, loading, error, refresh, restart } = useDocuments('', 0, noop);
   const { collections, reload: reloadCollections } = useCollections();
   const conversations = useRecentConversations();

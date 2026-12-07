@@ -24,6 +24,7 @@ import { useDocuments } from '@/hooks/use-documents';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { readingHistory } from '@/lib/reading';
+import { useTitle } from '@/hooks/use-title';
 
 /**
  * The API's largest page. Libraries up to this size are loaded whole, so search, filters, and sort are exact;
@@ -89,6 +90,7 @@ export function LibraryPage() {
   const { docs, total, loading, error, refresh, restart } = useDocuments(collectionId, offset, setOffset, FULL);
   const { collections, reload: reloadCollections } = useCollections();
   const active = collections.find(c => c.collection_id === collectionId);
+  useTitle(active ? `${active.name} · Library` : 'Library');
   const complete = total <= FULL;
 
   const [query, setQuery] = useState(''), [status, setStatus] = useState<Status>('all');
