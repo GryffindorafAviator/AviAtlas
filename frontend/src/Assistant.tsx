@@ -183,7 +183,7 @@ export function Assistant({ scope, title, subtitle, status, disabledNotice, plac
     </div>
     <div className="conversation" aria-live="polite">
       {loadingHistory && <p className="thinking">Loading conversation…</p>}
-      {!messages.length && !asking && !loadingHistory && <div className="welcome"><h3>Ask about what you’re reading</h3><p>Ask about concepts, methods, or details, then follow up.<br/>Answers include their sources so you can check the original.</p><div className="suggestions">{suggestions.map(q => <button className="btn" key={q} disabled={disabled} onClick={() => setQuestion(q)}>{q}</button>)}</div></div>}
+      {!messages.length && !asking && !loadingHistory && <div className="welcome"><h3>{scope.document_ids?.length === 1 ? "Ask about what you’re reading" : "Ask across your documents"}</h3><p>Ask about concepts, methods, or details, then follow up.<br/>Answers include their sources so you can check the original.</p><div className="suggestions">{suggestions.map(q => <button className="btn" key={q} disabled={disabled} onClick={() => setQuestion(q)}>{q}</button>)}</div></div>}
       {messages.map((m, i) => m.role === 'user'
         ? <article className="exchange question-turn" key={m.message_id}>
             {m.selection && <blockquote className="quoted panel-inset">{m.selection.text}</blockquote>}

@@ -27,7 +27,7 @@ function PrimaryAction({ doc, working, onProcess }: { doc: Doc; working: boolean
 
 export function DocumentTable({ docs, collections, reading, working, onProcess, onRemove, onDetails, onCollections }: ViewProps) {
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-hidden rounded-xl bg-muted ring-1 ring-foreground/10">
       <Table>
         <TableHeader>
           <TableRow>

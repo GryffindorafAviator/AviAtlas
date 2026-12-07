@@ -1,34 +1,47 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileX, LibraryBig } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { formatNames } from '@/api';
 import { Reader } from '@/Reader';
-import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocument } from '@/hooks/use-document';
-import { plural } from '@/lib/format';
-import { recordReading } from '@/lib/reading';
+import { readingHistory, recordReading } from '@/lib/reading';
+
+/** Focus mode also folds the app sidebar away, and puts it back as it was. */
+function useSidebarFocus() {
+  const { open, setOpen } = useSidebar();
+  const restore = useRef<boolean | null>(null);
+  useEffect(() => () => { if (restore.current) setOpen(true); }, []);
+  return (on: boolean) => {
+    if (on && restore.current === null) { restore.current = open; setOpen(false); }
+    if (!on && restore.current !== null) { if (restore.current) setOpen(true); restore.current = null; }
+  };
+}
 
 export function ReaderPage() {
   const { documentId } = useParams();
   const [params] = useSearchParams();
-  const { doc, error } = useDocument(documentId);
-  const page = Math.max(1, Number(params.get('page')) || 1), block = params.get('block') ?? undefined;
+  const { doc, error, missing } = useDocument(documentId);
+  const onFocusMode = useSidebarFocus();
+  // Without an explicit page, reopen where this device last left off.
+  const [lastPage] = useState(() => readingHistory().find(e => e.documentId === documentId)?.page);
+  const block = params.get('block') ?? undefined;
+  const page = Math.max(1, Number(params.get('page')) || (block ? 1 : lastPage ?? 1));
   const conversation = params.get('conversation') ?? undefined;
   // Remember the visit on this device for Home → Continue reading.
   useEffect(() => { if (doc) recordReading(doc.document_id); }, [doc?.document_id]);
 
   if (error && !doc) return (
-    <Empty className="m-6 border">
+    <div className="p-4 md:p-6"><Empty className="min-h-[60svh] border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><FileX /></EmptyMedia>
-        <EmptyTitle>Couldn’t open this document</EmptyTitle>
-        <EmptyDescription>{error}</EmptyDescription>
+        <EmptyTitle>{missing ? 'Document not found' : 'Couldn’t open this document'}</EmptyTitle>
+        <EmptyDescription>{missing ? 'It may have been deleted, or the link is incomplete.' : error}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent><Button asChild variant="outline"><Link to="/library"><LibraryBig data-icon="inline-start" />Back to Library</Link></Button></EmptyContent>
-    </Empty>
+    </Empty></div>
   );
   if (!doc) return (
     <div className="flex flex-col gap-4 p-4 md:p-6" aria-busy="true" aria-label="Loading document">
@@ -36,11 +49,10 @@ export function ReaderPage() {
     </div>
   );
   return (
-    <div className="flex h-[calc(100svh-var(--header-height))] min-h-0 flex-col gap-4 overflow-y-auto p-4 md:p-6">
-      <PageHeader title={doc.title || doc.filename}
-        description={[formatNames[doc.source_format ?? 'pdf'], doc.page_count ? plural(doc.page_count, 'page') : null].filter(Boolean).join(' · ')} />
+    <div className="h-[calc(100svh-var(--header-height))] min-h-[28rem]">
       {/* Remount when the URL target changes (a citation opened from elsewhere). */}
       <Reader key={`${doc.document_id}?${params.toString()}`} doc={doc} initialPage={page} initialBlock={block} initialConversationId={conversation}
+        onFocusModeChange={onFocusMode}
         onPosition={(current, pages) => recordReading(doc.document_id, { page: current, pages })} />
     </div>
   );

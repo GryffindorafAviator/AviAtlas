@@ -9,7 +9,7 @@
   --red-warn: var(--destructive); --green-ok: var(--success);
   --font: var(--font-sans); --font-lcd: var(--font-sans);
 }
-.panel-inset { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px 14px; margin: 8px 0; }
+.panel-inset { background: var(--muted); border: 1px solid transparent; border-radius: var(--radius-lg); padding: 10px 14px; margin: 8px 0; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 500 13px/1.4 var(--font-sans); background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 12px; cursor: pointer; transition: background-color .15s, border-color .15s; }
 .btn:hover:not(:disabled) { background: var(--muted); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -33,16 +33,6 @@ p { line-height: 1.6; }
 .empty h3 { font-size: 18px; margin-bottom: 15px; }
 .empty p { font-size: 13px; margin-bottom: 20px; }
 .pagination { display: flex; gap: 16px; align-items: center; justify-content: center; margin-top: 20px; }
-.workspace { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(330px,1fr); grid-template-rows: minmax(0,1fr); flex: 1; min-height: 480px; border: 1px solid var(--bezel); border-radius: 4px; overflow: hidden; }
-.reader { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--panel-2); }
-.reader-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; padding: 10px 12px; border-bottom: 1px solid var(--bezel); background: var(--panel); }
-.reader-toolbar h2 { margin: 0; padding: 0; border: 0; font-size: 12px; }
-.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
-.controls .btn { padding: 3px 7px; }
-.controls input { width: 35px; padding: 4px 0; font-size: 12px; background: var(--bg); border: 1px solid var(--bezel); border-radius: 3px; text-align: center; }
-.divider { width: 1px; height: 15px; margin: 0 3px; background: var(--bezel); }
-.pdf-stage { min-height: 0; flex: 1; padding: 24px; overflow: auto; }
-.react-pdf__Page { margin: 0 auto; width: fit-content; box-shadow: 0 3px 12px rgb(0 0 0 / 0.15); }
 .placeholder { padding: 40px 0; text-align: center; font-size: 13px; }
 .assistant { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--bezel); background: var(--panel); }
 .assistant-title { display: flex; align-items: center; gap: 10px; padding: 13px 15px; flex-shrink: 0; background: var(--bg); border-bottom: 1px solid var(--bezel); }
@@ -87,16 +77,6 @@ p { line-height: 1.6; }
 .error { color: var(--red-warn); }
 .error { font-size: 12px; overflow-wrap: anywhere; margin-bottom: 10px; }
 .notice { font-size: 12px; }
-/* Container queries (main content width), so the open sidebar is accounted for. */
-@container (max-width: 1050px) {
-  .reader-toolbar h2 { display: none; }
-  .workspace { grid-template-columns: minmax(0,1fr) minmax(300px,0.9fr); }
-}
-@container (max-width: 800px) {
-  .workspace { display: flex; flex-direction: column; flex: none; min-height: 0; }
-  .reader { height: 70svh; min-height: 360px; }
-  .assistant { height: 640px; border-left: 0; border-top: 1px solid var(--bezel); }
-}
 
 /* Collections reuse the reference's buttons and inset panels. */
 .collection-actions { display: flex; gap: 7px; }
@@ -124,7 +104,6 @@ p { line-height: 1.6; }
 .selection-chip > div:first-child { flex: 1; min-width: 0; }
 .selection-chip p { font-size: 12px; line-height: 1.6; margin: 4px 0 0; max-height: 64px; overflow: auto; overflow-wrap: anywhere; }
 .selection-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.reader-hint { flex-shrink: 0; margin: 0; padding: 6px 14px; font-size: 12px; color: var(--amber-dim); border-top: 1px solid var(--bezel); }
 
 /* Retrieval scores and inspector */
 .search-form select { flex-shrink: 0; font-size: 12px; }
@@ -151,21 +130,10 @@ p { line-height: 1.6; }
 .conversation-bar .btn { padding: 5px 9px; font-size: 12px; white-space: nowrap; }
 .search-query { font-size: 12px; color: var(--amber-dim); margin: 0 0 8px; overflow-wrap: anywhere; }
 .exchange.question-turn { padding-bottom: 0; margin-bottom: 12px; border-bottom: 0; }
-.text-stage { flex: 1; min-height: 0; overflow: auto; padding: 22px 26px; background: var(--panel-2); font-size: 13px; line-height: 1.8; }
-.text-stage h3 { color: var(--amber-bright); font-size: 15px; margin: 18px 0 8px; }
-.text-stage pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--bezel); border-radius: 3px; }
-.text-stage table { border-collapse: collapse; font-size: 12px; margin: 6px 0; }
-.text-stage th, .text-stage td { border: 1px solid var(--bezel); padding: 3px 8px; }
-.text-stage p { margin: 0 0 10px; white-space: pre-wrap; }
-.text-block { border-left: 1px solid transparent; padding-left: 8px; margin-left: -11px; }
-.text-block.is-cited { border-left-color: var(--amber); background: var(--bg); }
 .format-tag { display: inline-block; font-size: 12px; border: 1px solid var(--bezel); border-radius: 3px; padding: 1px 5px; margin-right: 6px; }
 .source-section { font-size: 12px; color: var(--amber-dim); margin: 0 0 4px; }
 .answer table { border-collapse: collapse; font-size: 12px; }
 .answer th, .answer td { border: 1px solid var(--bezel); padding: 3px 8px; }
-.reader-tabs { display: flex; gap: 6px; flex-shrink: 0; padding: 8px 12px 0; background: var(--panel); }
-.reader-tabs .btn { padding: 5px 10px; font-size: 12px; }
-.reader-tabs .btn.is-active { color: var(--amber-bright); border-color: var(--amber); background: var(--bg); }
 .chunk-stage { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; background: var(--panel-2); }
 .chunk-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .chunk-toolbar .mode-toggle { padding: 0; border: 0; background: none; }
