@@ -20,7 +20,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useElementSize } from '@/hooks/use-element-size';
 import { plural } from '@/lib/format';
 import { sourceBoxes, type PdfDocument } from '@/lib/pdf';
-import { readZoom, setZoomPreference } from '@/lib/preferences';
+import { readPageLayout, readZoom, setPageLayout, setZoomPreference, type PageLayout } from '@/lib/preferences';
 import { cn } from 'cn';
 
 const MAX_SELECTION = 2000;
@@ -88,6 +88,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const [page, setPage] = useState(initialPage), [pages, setPages] = useState(0);
   const [pdf, setPdf] = useState<PdfDocument | null>(null), [pageSize, setPageSize] = useState<{ width: number; height: number } | null>(null);
   const [zoom, setZoomState] = useState<Zoom>(readZoom);
+  const [layout, setLayoutState] = useState<PageLayout>(readPageLayout);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [cited, setCited] = useState<string[]>(initialBlock ? [initialBlock] : []);
   const [selection, setSelection] = useState<Selection | null>(initialSelection ?? null);
@@ -113,7 +114,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   }, [pages]);
   useEffect(() => { if (isPdf && pages && page <= pages) onPosition?.(page, pages); }, [isPdf, page, pages]);
   // A new page starts at its top; a highlight on it scrolls itself into view once rendered.
-  useEffect(() => { if (isPdf) stage?.scrollTo?.({ top: 0 }); }, [page]);
+  useEffect(() => { if (isPdf && layout === 'single') stage?.scrollTo?.({ top: 0 }); }, [page]);
   useEffect(() => { onFocusModeChange?.(focusMode); }, [focusMode]);
   useEffect(() => {
     if (!focusMode) return;
@@ -124,6 +125,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
 
   const jump = (p: number) => { if (pages) setPage(Math.max(1, Math.min(pages, p))); };
   function setZoom(next: Zoom) { setZoomState(next); setZoomPreference(next); }
+  function setLayout(next: PageLayout) { setLayoutState(next); setPageLayout(next); }
   const width = Math.max(120, Math.floor(pageWidth(zoom, stageSize, pageSize)));
   const percent = pageSize && (stageSize.width || 'scale' in zoom) ? Math.round(width / pageSize.width * 100) : null;
 
@@ -135,7 +137,10 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   function captureSelection() {
     const text = selectedText(stage);
     if (!text) return;
-    setSelection({ text, document_id: doc.document_id, ...(isPdf ? { page_number: page } : {}) });
+    // In the continuous layout the selection may be on a page other than the one being reported.
+    const anchor = window.getSelection()?.anchorNode, slot = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>('[data-page]');
+    const onPage = Number(slot?.dataset.page) || page;
+    setSelection({ text, document_id: doc.document_id, ...(isPdf ? { page_number: onPage } : {}) });
     if (!narrow && rightOpen) setSideTab('ask');
   }
   /** Go to where a source or search hit came from and mark it there. */
@@ -183,9 +188,9 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const viewer = (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       {isPdf
-        ? <PdfView documentId={doc.document_id} page={page} width={width} highlight={highlight} stageRef={stageRef}
+        ? <PdfView documentId={doc.document_id} layout={layout} page={page} pages={pages} width={width} highlight={highlight} stage={stage} stageRef={stageRef}
           onLoad={loaded => { setPdf(loaded); setPages(loaded.numPages); }} onPageSize={setPageSize}
-          onSelect={captureSelection} onTurn={d => jump(page + d)} />
+          onSelect={captureSelection} onTurn={d => jump(page + d)} onPage={jump} />
         : <TextView doc={doc} {...content} cited={cited} stageRef={stageRef} onSelect={captureSelection} />}
       <div className="flex min-h-9 shrink-0 items-center gap-2 border-t bg-card px-3 py-1 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">Select text{isPdf ? ' on the page' : ''} to ask about that passage.</span>
@@ -237,7 +242,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   );
 
   const controls = isPdf && (!narrow || narrowPane === 'document')
-    ? <PdfControls page={page} pages={pages} onJump={jump} zoom={zoom} percent={percent} onZoom={setZoom} compact={narrow} /> : null;
+    ? <PdfControls page={page} pages={pages} onJump={jump} zoom={zoom} percent={percent} onZoom={setZoom} layout={layout} onLayout={setLayout} compact={narrow} /> : null;
   let start: ReactNode, end: ReactNode;
   if (narrow) {
     start = <ToolButton label="Contents" onClick={() => setNavSheet(true)}><ListTree /></ToolButton>;
