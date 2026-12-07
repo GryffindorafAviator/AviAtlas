@@ -20,8 +20,8 @@ import { useTitle } from '@/hooks/use-title';
 import { plural } from '@/lib/format';
 import { sourceHref } from '@/lib/nav';
 import {
-  setResumeReading, setShowScores, setTextSize, setZoomPreference, useResumeReading, useShowScores, useTextSize, useZoomPreference,
-  type TextSize, type Zoom,
+  setPageLayout, setResumeReading, setShowScores, setTextSize, setZoomPreference, usePageLayout, useResumeReading, useShowScores, useTextSize, useZoomPreference,
+  type PageLayout, type TextSize, type Zoom,
 } from '@/lib/preferences';
 import { clearReading, readingHistory } from '@/lib/reading';
 
@@ -72,7 +72,7 @@ const zoomValue = (z: Zoom) => 'fit' in z ? `fit-${z.fit}` : String(z.scale);
 const zoomFrom = (v: string): Zoom => v.startsWith('fit-') ? { fit: v.slice(4) as 'width' | 'page' } : { scale: Number(v) };
 
 function Reading() {
-  const zoom = useZoomPreference(), resume = useResumeReading();
+  const zoom = useZoomPreference(), resume = useResumeReading(), layout = usePageLayout();
   const [count, setCount] = useState(() => readingHistory().length);
   const { ask, dialog } = useConfirm();
   const clear = () => ask({
@@ -82,6 +82,12 @@ function Reading() {
   });
   return (
     <Group title="Reading">
+      <Setting label="Page layout" description="Scroll through all pages, or show one page at a time. You can also switch in the Reader.">
+        <ToggleGroup type="single" variant="outline" value={layout} onValueChange={v => v && setPageLayout(v as PageLayout)} aria-label="Page layout">
+          <ToggleGroupItem value="continuous" className="px-3">Continuous</ToggleGroupItem>
+          <ToggleGroupItem value="single" className="px-3">Single page</ToggleGroupItem>
+        </ToggleGroup>
+      </Setting>
       <Setting id="pdf-zoom" label="PDF zoom" description="How PDFs open. Changing the zoom in the Reader updates this too.">
         <Select value={zoomValue(zoom)} onValueChange={v => setZoomPreference(zoomFrom(v))}>
           <SelectTrigger id="pdf-zoom" className="w-40"><SelectValue /></SelectTrigger>

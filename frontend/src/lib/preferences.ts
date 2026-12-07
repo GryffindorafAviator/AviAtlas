@@ -58,3 +58,11 @@ const RESUME_KEY = 'aviatlas-resume-reading';
 export const resumeReading = () => readRaw(RESUME_KEY) !== 'off';
 export const useResumeReading = () => useRaw(RESUME_KEY) !== 'off';
 export const setResumeReading = (on: boolean) => writeRaw(RESUME_KEY, on ? null : 'off');
+
+// PDF page layout: every page in one scrolling column (default), or one page at a time.
+export type PageLayout = 'continuous' | 'single';
+const LAYOUT_KEY = 'aviatlas-page-layout';
+const pageLayout = (raw: string | null): PageLayout => raw === 'single' ? 'single' : 'continuous';
+export const readPageLayout = () => pageLayout(readRaw(LAYOUT_KEY));
+export const usePageLayout = () => pageLayout(useRaw(LAYOUT_KEY));
+export const setPageLayout = (layout: PageLayout) => writeRaw(LAYOUT_KEY, layout === 'continuous' ? null : layout);

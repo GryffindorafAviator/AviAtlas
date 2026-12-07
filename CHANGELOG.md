@@ -2,6 +2,11 @@
 
 ## Unreleased — Frontend redesign (ui-design.md)
 
+Reader, continuous scrolling:
+- PDFs scroll through all pages by default; the toolbar (or Settings → Reading → Page layout) switches to one page at a time.
+- Only pages near the view are rendered, so long scans stay light. The page number follows the scroll; page input, contents, thumbnails, citations, and search hits scroll to their page and keep it in place while pages finish loading or the zoom changes.
+- A selection is quoted with the page it is on.
+
 Phase 1, foundation:
 - English UI. Arctic Ivory (default) and Deep Space themes with System option; tokens in `frontend/src/index.css`. Muted text and input borders darkened from the spec for WCAG AA.
 - App shell: collapsible sidebar (remembered), header with search, Ask, and theme menu; ⌘/Ctrl+K command menu for pages, recent documents, content search, and questions.

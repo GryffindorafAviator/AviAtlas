@@ -288,3 +288,23 @@ it('arrives from a search hit: opens its page, outlines it, and quotes it in Ask
   expect(screen.getByRole('button', { name: 'Clear highlight' })).toBeTruthy();
   expect(screen.getByText('Torque is a twist')).toBeTruthy();
 });
+
+it('scrolls through pages by default, switches to one page at a time, and quotes the page a selection is on', async () => {
+  vi.stubGlobal('fetch', chatServer().fetcher);
+  const user = userEvent.setup();
+  render(<Reader doc={doc} initialPage={3}/>);
+  expect(await screen.findByText('PDF page 4')).toBeTruthy();
+  expect(screen.getByText('PDF page 2')).toBeTruthy();
+  const next = screen.getByText('PDF page 4');
+  vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'on the next page', anchorNode: next } as unknown as globalThis.Selection);
+  fireEvent.mouseUp(next);
+  expect(screen.getByText('Selected text · p. 4')).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Show one page at a time' }));
+  expect(screen.queryByText('PDF page 4')).toBeNull();
+  expect(screen.getByText('PDF page 3')).toBeTruthy();
+  expect(localStorage.getItem('aviatlas-page-layout')).toBe('single');
+  await user.click(screen.getByRole('button', { name: 'Scroll through all pages' }));
+  expect(await screen.findByText('PDF page 4')).toBeTruthy();
+  expect(localStorage.getItem('aviatlas-page-layout')).toBeNull();
+});

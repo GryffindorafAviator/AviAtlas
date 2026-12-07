@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, File, GalleryVertical, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -7,7 +7,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-import type { Zoom } from '@/lib/preferences';
+import type { PageLayout, Zoom } from '@/lib/preferences';
 export type { Zoom };
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
@@ -38,8 +38,9 @@ function PageInput({ page, pages, onJump }: { page: number; pages: number; onJum
 }
 
 /** Page navigation and zoom for PDFs. */
-export function PdfControls({ page, pages, onJump, zoom, percent, onZoom, compact = false }: {
-  page: number; pages: number; onJump: (page: number) => void; zoom: Zoom; percent: number | null; onZoom: (zoom: Zoom) => void; compact?: boolean;
+export function PdfControls({ page, pages, onJump, zoom, percent, onZoom, layout, onLayout, compact = false }: {
+  page: number; pages: number; onJump: (page: number) => void; zoom: Zoom; percent: number | null; onZoom: (zoom: Zoom) => void;
+  layout: PageLayout; onLayout: (layout: PageLayout) => void; compact?: boolean;
 }) {
   const step = (direction: 1 | -1) => {
     const current = (percent ?? 100) / 100;
@@ -80,6 +81,11 @@ export function PdfControls({ page, pages, onJump, zoom, percent, onZoom, compac
         </DropdownMenuContent>
       </DropdownMenu>
       {!compact && <ToolButton label="Zoom in" disabled={percent != null && percent >= ZOOM_STEPS.at(-1)! * 100} onClick={() => step(1)}><ZoomIn /></ToolButton>}
+      <Separator orientation="vertical" className="mx-1 h-4! data-vertical:self-center" />
+      <ToolButton label={layout === 'continuous' ? 'Show one page at a time' : 'Scroll through all pages'} aria-pressed={layout === 'continuous'}
+        onClick={() => onLayout(layout === 'continuous' ? 'single' : 'continuous')}>
+        {layout === 'continuous' ? <GalleryVertical /> : <File />}
+      </ToolButton>
     </div>
   );
 }
