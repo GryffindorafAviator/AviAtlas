@@ -41,3 +41,19 @@ current single-process service.
 - URL acquisition, temporary resources, notes/annotations, MCP/Notion export,
   durable background jobs and production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
+
+## Phase 1 follow-up: reprocessing rollback
+
+Reprocessing now snapshots the previous document and stored vectors before
+publication. If vector replacement, keyword replacement or document persistence
+raises an exception, the service attempts to restore the previous vectors,
+keyword entries and authoritative snapshot while holding the index write lock.
+A successful rollback leaves the old version searchable and reports the failed
+reprocessing attempt. If rollback also fails, the document is marked failed and
+its indexes are cleaned up instead of serving inconsistent artifacts.
+
+Fault-injection tests cover each publication step and rollback failure. This is
+exception recovery within the existing single-process service, not an atomic
+transaction across Chroma and SQLite: abrupt process termination during a switch
+still requires generation-based publication or a durable recovery journal.
+Rollback temporarily retains the old document's vectors in memory.

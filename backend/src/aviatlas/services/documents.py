@@ -321,6 +321,7 @@ class DocumentService:
         record.set_status("parsing")
         self.repository.save(record)
         writing = False
+        backup = record.model_copy(deep=True) if previous else None
         try:
             if not previous:
                 self._delete_indexes(document_id)
@@ -333,30 +334,47 @@ class DocumentService:
             self.repository.save(record)
             included = [c for c in chunks if not c.excluded]
             vectors = self.embedder.encode([c.resolved_text for c in included])
-            writing = True
             with index_guard.write():  # searches wait for the switch instead of seeing half of it
-                self.vectors.replace(document_id, [c.id for c in included], vectors, model_name=self.embedder.model_name)
-                self._write_keywords(document_id, included)
-                record.blocks = parsed.blocks
-                record.chunks = chunks
-                record.title = record.metadata.get("user_title", parsed.metadata.title)
-                metadata = parsed.metadata.model_dump()
-                for field in ("authors", "tags"):
-                    if f"user_{field}" in record.metadata:
-                        metadata[field] = record.metadata[f"user_{field}"]
-                # Formats detected at upload win over parser defaults; a missing field keeps the stored value.
-                metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
-                record.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
-                record.parsed_at = datetime.now(timezone.utc)
-                record.set_status("indexed")
-                record.metadata.pop("last_error", None)
-                self.repository.save(record)
+                old_ids = [c.id for c in backup.indexed_chunks] if backup else []
+                old_vectors = self.vectors.vectors(document_id, old_ids) if backup else {}
+                if backup and len(old_vectors) != len(old_ids):
+                    raise DocumentNotReady("Previous vectors are incomplete; reprocessing cannot safely publish.")
+                try:
+                    writing = True
+                    self.vectors.replace(document_id, [c.id for c in included], vectors, model_name=self.embedder.model_name)
+                    self._write_keywords(document_id, included)
+                    record.blocks = parsed.blocks
+                    record.chunks = chunks
+                    record.title = record.metadata.get("user_title", parsed.metadata.title)
+                    metadata = parsed.metadata.model_dump()
+                    for field in ("authors", "tags"):
+                        if f"user_{field}" in record.metadata:
+                            metadata[field] = record.metadata[f"user_{field}"]
+                    # Formats detected at upload win over parser defaults; a missing field keeps the stored value.
+                    metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
+                    record.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
+                    record.parsed_at = datetime.now(timezone.utc)
+                    record.set_status("indexed")
+                    record.metadata.pop("last_error", None)
+                    self.repository.save(record)
+                except Exception:
+                    if backup:
+                        # Restore all serving artifacts while readers still hold off.
+                        # If rollback itself fails, the outer handler marks the document
+                        # failed rather than allowing mismatched artifacts to serve.
+                        self.vectors.replace(document_id, old_ids, [old_vectors[c] for c in old_ids],
+                                             model_name=self.embedder.model_name)
+                        self._write_keywords(document_id, backup.indexed_chunks)
+                        self.repository.save(backup)
+                        record = backup
+                        writing = False
+                    raise
             if self.corrections is not None:
                 self.corrections.set_attachments(attachments)
         except Exception as exc:
             logger.exception("Document processing failed: %s", document_id)
             if previous and not writing:
-                # Parsing, chunking, or embedding failed: nothing was written; keep the old version.
+                # Publication was not attempted or was rolled back; keep the old version.
                 record.set_status("indexed")
                 record.update_metadata(last_error=f"Reprocessing failed ({type(exc).__name__}: {exc})"[:400]
                                        + "; the previous version is still in use.")

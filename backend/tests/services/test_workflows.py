@@ -71,3 +71,57 @@ def test_empty_retrieval_does_not_invoke_generator(tmp_path):
     qa = QuestionAnsweringService(repository, SimpleNamespace(search=lambda query, scope, top_k: []),
                                  SimpleNamespace(generate=unexpected))
     assert qa.ask(record.id, 'question').sources == []
+
+
+@pytest.mark.parametrize('failure', ['vectors', 'keywords', 'snapshot', 'rollback'])
+def test_reprocess_publication_failure_restores_serving_version(tmp_path, failure):
+    from aviatlas.storage.keyword_index import InMemoryKeywordIndex
+    from aviatlas.storage.sqlite_repository import SQLiteDocumentRepository
+    repository = SQLiteDocumentRepository(tmp_path / 'documents.sqlite3')
+    vectors, keywords = InMemoryVectorIndex(), InMemoryKeywordIndex()
+    embedder = SentenceTransformerEmbedder('test-model', Encoder())
+    def parsed(text):
+        return ParsedDocument(metadata=DocumentMetadata(title=text, page_count=1), blocks=[
+            Block(id=uuid4(), type=BlockType.PARAGRAPH, order=0, content=text)])
+    parser = SimpleNamespace(parse=lambda path: parsed('original evidence'))
+    docs = DocumentService(repository, vectors, tmp_path / 'uploads', lambda: parser,
+                           GreedyChunker(), embedder, keywords=keywords)
+    record = docs.upload('paper.pdf', BytesIO(b'paper'))
+    docs.parse(record.id)
+    original = docs.get(record.id)
+    ids = [c.id for c in original.indexed_chunks]
+    old_vectors = vectors.vectors(record.id, ids)
+    target, name = {'vectors': (vectors, 'replace'), 'keywords': (keywords, 'replace'),
+                    'snapshot': (repository, 'save'), 'rollback': (keywords, 'replace')}[failure]
+    method = getattr(target, name)
+    fired = False
+    def fail_once(*args, **kwargs):
+        nonlocal fired
+        if failure == 'rollback':
+            fired = True
+            raise OSError('persistent keyword failure')
+        if not fired and (failure != 'snapshot' or args[0].title == 'replacement evidence'):
+            fired = True
+            raise OSError('injected publication failure')
+        return method(*args, **kwargs)
+    setattr(target, name, fail_once)
+    parser.parse = lambda path: parsed('replacement evidence')
+    with pytest.raises(DocumentProcessingFailed):
+        docs.parse(record.id)
+    assert fired
+    kept = docs.get(record.id)
+    if failure == 'rollback':
+        assert kept.status == 'failed' and not kept.searchable
+        assert not vectors.contains(record.id) and not keywords.contains(record.id)
+        return
+    assert kept.status == 'indexed'
+    assert kept.title == original.title
+    assert kept.blocks == original.blocks and kept.chunks == original.chunks
+    assert 'previous version is still in use' in kept.metadata['last_error']
+    vectors.ensure_ready(record.id, ids, model_name=embedder.model_name)
+    keywords.ensure_ready(record.id, ids)
+    assert vectors.vectors(record.id, ids) == old_vectors
+    assert keywords.search(['original'], 3, [record.id])
+    assert not keywords.search(['replacement'], 3, [record.id])
+    docs.parse(record.id)
+    assert docs.get(record.id).title == 'replacement evidence'
