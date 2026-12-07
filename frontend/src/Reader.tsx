@@ -82,8 +82,12 @@ function Navigator({ tab, onTab, isPdf, pdf, pages, page, ratio, content, ready,
   );
 }
 
-export function Reader({ doc, initialPage = 1, initialBlock, initialConversationId, onPosition, onFocusModeChange }: {
+export function Reader({ doc, initialPage = 1, initialBlock, initialConversationId, initialSource, initialSelection, onPosition, onFocusModeChange }: {
   doc: Doc; initialPage?: number; initialBlock?: string; initialConversationId?: string;
+  /** Outlined once the document opens (a search hit or citation from elsewhere). */
+  initialSource?: Source;
+  /** Attached to the Ask composer on arrival ("Ask about this"). */
+  initialSelection?: Selection;
   /** Called with the current PDF page and page count whenever either changes. */
   onPosition?: (page: number, pages: number) => void;
   /** Focus mode hides the reader's side panels; the page can also hide app chrome. */
@@ -95,7 +99,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const [zoom, setZoomState] = useState<Zoom>(savedZoom);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [cited, setCited] = useState<string[]>(initialBlock ? [initialBlock] : []);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(initialSelection ?? null);
   const [sideTab, setSideTab] = useState('ask'), [navTab, setNavTab] = useState('contents');
   const [leftOpen, setLeftOpen] = useState(true), [rightOpen, setRightOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false), [narrowPane, setNarrowPane] = useState<'document' | 'side'>('document');
@@ -109,6 +113,13 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const narrow = rootSize.width > 0 && rootSize.width < NARROW;
 
   useEffect(() => { if (pages && page > pages) setPage(pages); }, [pages, page]);
+  // Outline an arriving source once the PDF knows its page count (text documents use `initialBlock`).
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!initialSource || arrived.current || !isPdf || !pages) return;
+    arrived.current = true;
+    openSource(initialSource);
+  }, [pages]);
   useEffect(() => { if (isPdf && pages && page <= pages) onPosition?.(page, pages); }, [isPdf, page, pages]);
   // A new page starts at its top; a highlight on it scrolls itself into view once rendered.
   useEffect(() => { if (isPdf) stage?.scrollTo?.({ top: 0 }); }, [page]);

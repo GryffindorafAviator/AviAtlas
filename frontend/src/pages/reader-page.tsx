@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileX, LibraryBig } from 'lucide-react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { Reader } from '@/Reader';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocument } from '@/hooks/use-document';
+import type { ReaderArrival } from '@/lib/nav';
 import { readingHistory, recordReading } from '@/lib/reading';
 
 /** Focus mode also folds the app sidebar away, and puts it back as it was. */
@@ -23,6 +24,7 @@ function useSidebarFocus() {
 export function ReaderPage() {
   const { documentId } = useParams();
   const [params] = useSearchParams();
+  const arrival = (useLocation().state ?? {}) as ReaderArrival;
   const { doc, error, missing } = useDocument(documentId);
   const onFocusMode = useSidebarFocus();
   // Without an explicit page, reopen where this device last left off.
@@ -52,6 +54,7 @@ export function ReaderPage() {
     <div className="h-[calc(100svh-var(--header-height))] min-h-[28rem]">
       {/* Remount when the URL target changes (a citation opened from elsewhere). */}
       <Reader key={`${doc.document_id}?${params.toString()}`} doc={doc} initialPage={page} initialBlock={block} initialConversationId={conversation}
+        initialSource={arrival.source} initialSelection={arrival.selection}
         onFocusModeChange={onFocusMode}
         onPosition={(current, pages) => recordReading(doc.document_id, { page: current, pages })} />
     </div>

@@ -27,6 +27,7 @@ npm test
 | `src/components/ui/` | shadcn components (`npx shadcn@latest add …`) |
 | `src/components/layout/` | App shell: sidebar, header, theme menu, ⌘/Ctrl+K command menu |
 | `src/components/reader/` | Reader toolbar, PDF and text views, contents, thumbnails, document search |
+| `src/components/search/` | Discover results, preview, and scope picker |
 | `src/pages/` | One component per route |
 | `src/hooks/` | Data hooks (documents with 3 s status polling, collections) |
 | `src/api.ts` | API client, SSE reader, shared types |
@@ -39,7 +40,7 @@ npm test
 | `/` | Home: ask, continue reading, recent documents, conversations, collections |
 | `/library?collection=` | Documents and collections |
 | `/reader/:documentId?page=&block=&conversation=` | Reader: contents, thumbnails, in-document search, Q&A, chunks; `page` or `block` opens at a cited location, otherwise the last page read |
-| `/discover?q=&collection=` | Content search (hybrid, semantic, keyword) |
+| `/discover?q=&method=&collection=&documents=` | Passage search; scope is a collection or comma-separated document ids |
 | `/assistant?q=&send=1&conversation=&collection=` | Conversations across the library or a collection; `send=1` asks `q` in a new conversation |
 | `/settings?section=developer&tool=logs` | Appearance; developer tools (retrieval inspector, Q&A logs) |
 

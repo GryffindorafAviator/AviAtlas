@@ -26,6 +26,13 @@ Phase 4, Reader:
 - Citations and search hits open at their page with the cited region outlined, using the bounding boxes the parser already stores.
 - Without `?page=`, a PDF reopens at the last page read in this browser. Below 768px wide, one pane at a time with contents in a drawer.
 
+Phase 5, Discover:
+- Search by Hybrid, Semantic, or Keyword in the whole library, a collection, or chosen documents; query, method, and scope are in the URL.
+- Results show document, section, and page with matched terms highlighted; a side panel shows the full passage.
+- Open a result at its page with the passage outlined, or “Ask about this” to open it in the Reader with the passage attached to Ask.
+- Retrieval scores are hidden unless Settings → Developer tools → Show retrieval scores is on (also applies to answer sources).
+- Links to page 1 now open page 1 instead of resuming the last page read.
+
 Polish:
 - Cards, the Library table, and older panels sit on the tinted surface instead of white; selected toggles use the Selected colour.
 - Not-found pages no longer overflow; a missing document says so instead of showing the HTTP error.

@@ -3,6 +3,7 @@ import { plural } from '@/lib/format';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ScoreBadges } from './ScoreBadges';
+import { useShowScores } from '@/lib/preferences';
 import { LocalChecks, VerificationPanel } from './Verification';
 import {
   request, sameScope, sourcePage, splitSegments, streamEvents,
@@ -48,7 +49,7 @@ function AnswerBody({ message }: { message: Message }) {
 }
 
 function AssistantMessage({ message: m, question, fallbackName, canOpen, onOpenSource, conversationId }: { message: Message; question?: Message; fallbackName?: string; canOpen: boolean; onOpenSource: Props['onOpenSource']; conversationId: string | null }) {
-  const sources = m.sources ?? [];
+  const sources = m.sources ?? [], showScores = useShowScores();
   const rewritten = m.search_query && question && !m.search_query.startsWith(question.content);
   return <>
     <div className="answer-label">AviAtlas{m.mode === 'open' ? ' · model knowledge allowed' : ''}</div>
@@ -62,7 +63,7 @@ function AssistantMessage({ message: m, question, fallbackName, canOpen, onOpenS
     {!!m.removed_source_count && <p className="notice">{plural(m.removed_source_count, 'source')} came from deleted documents.</p>}
     {!!sources.length && <div className="sources"><div className="eyebrow">Sources · {sources.length}</div>{sources.map((s, index) => {
       const p = sourcePage(s);
-      return <details className="panel-inset" key={`${s.chunk_id}-${index}`}><summary><span className="source-number">{s.citation ?? index + 1}</span><span className="source-name">{s.document_name || fallbackName || 'Document'}</span><span>{p ? `p. ${p}` : 'No page'}</span></summary>{s.section_title && <p className="source-section">§ {s.section_title}</p>}<p>{s.content}</p><ScoreBadges source={s}/>{p ? <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s, p)}>Open page {p}</button> : !!s.block_ids?.length && <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s)}>Show in document</button>}</details>;
+      return <details className="panel-inset" key={`${s.chunk_id}-${index}`}><summary><span className="source-number">{s.citation ?? index + 1}</span><span className="source-name">{s.document_name || fallbackName || 'Document'}</span><span>{p ? `p. ${p}` : 'No page'}</span></summary>{s.section_title && <p className="source-section">§ {s.section_title}</p>}<p>{s.content}</p>{showScores && <ScoreBadges source={s}/>}{p ? <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s, p)}>Open page {p}</button> : !!s.block_ids?.length && <button className="btn text-button" disabled={!canOpen} onClick={() => onOpenSource(s)}>Show in document</button>}</details>;
     })}</div>}
     {conversationId && ['complete', 'stopped'].includes(m.status) && !!m.content && !!sources.length && <VerificationPanel key={m.message_id} conversationId={conversationId} message={m} onOpenSource={onOpenSource} canOpen={canOpen}/>}
   </>;

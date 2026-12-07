@@ -269,3 +269,12 @@ it('searches within the document and opens a hit at its page with the region hig
   expect(screen.getByText('PDF page 6')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Clear highlight' })).toBeTruthy();
 });
+
+it('arrives from a search hit: opens its page, outlines it, and quotes it in Ask', async () => {
+  vi.stubGlobal('fetch', chatServer().fetcher);
+  const hit = { chunk_id: 'h', content: 'Torque', page_range: [6, 6] as [number, number], provenance: [{ page_number: 6, bbox: { x0: .1, y0: .1, x1: .5, y1: .2 } }] };
+  render(<Reader doc={doc} initialSource={hit} initialSelection={{ text: 'Torque is a twist', document_id: doc.document_id, page_number: 6 }}/>);
+  expect(await screen.findByText('PDF page 6')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Clear highlight' })).toBeTruthy();
+  expect(screen.getByText('Torque is a twist')).toBeTruthy();
+});
