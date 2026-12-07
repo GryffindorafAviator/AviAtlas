@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { renderApp } from './render';
 import type { Collection, Doc } from '../src/api';
 import { sse, turn } from './chatServer';
-vi.mock('../src/Reader', () => ({ Reader: ({ doc, initialPage }: { doc: Doc; initialPage: number }) => <div>Reader {doc.filename} page {initialPage}</div> }));
+vi.mock('../src/Reader', () => ({ Reader: ({ doc, initialPage, initialSelection }: { doc: Doc; initialPage: number; initialSelection?: { text: string } }) =>
+  <div>Reader {doc.filename} page {initialPage}{initialSelection ? ` asking about “${initialSelection.text}”` : ''}</div> }));
 const listed: Doc = { document_id: 'd1', filename: 'listed.pdf', title: null, status: 'indexed', page_count: 9, chunks_count: 3, last_error: null, uploaded_at: '2026-11-26', collection_ids: ['c1'] };
 const unlisted: Doc = { ...listed, document_id: 'd2', filename: 'other.pdf', collection_ids: [] };
 const group: Collection = { collection_id: 'c1', name: 'Physics', document_count: 1, created_at: '', updated_at: '' };
@@ -37,21 +38,38 @@ beforeEach(() => {
     return json({ detail: 'unexpected' }, 500);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 it('searches the library and opens a result from another page of the list at its page', async () => {
   const user = userEvent.setup();
   renderApp('/library');
   await screen.findByText('listed.pdf');
   await user.click(screen.getByRole('link', { name: 'Discover' }));
   await user.type(screen.getByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
-  await screen.findByText('Rotation evidence');
-  expect(calls.find(c => c.url === '/api/v1/search')!.body).toEqual({ query: 'rotation', top_k: 10, method: 'hybrid' });
-  expect(screen.getByText('Semantic #2 · 0.810')).toBeTruthy();
-  expect(screen.getByText('Keyword #1 · 7.25')).toBeTruthy();
-  expect(screen.getByText('Matched: rotation')).toBeTruthy();
+  const passage = await screen.findByRole('button', { name: 'Preview passage from other.pdf' });
+  expect(passage.textContent).toBe('Rotation evidence');
+  expect(passage.querySelector('mark')!.textContent).toBe('Rotation');
+  expect(calls.find(c => c.url === '/api/v1/search')!.body).toEqual({ query: 'rotation', top_k: 20, method: 'hybrid' });
+  expect(screen.queryByText('Semantic #2 · 0.810')).toBeNull();
   expect(screen.getByText('Skipped 1 document still processing.')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Open page 7' }));
+  await user.click(screen.getByRole('link', { name: 'Open page 7' }));
   expect(await screen.findByText('Reader other.pdf page 7')).toBeTruthy();
+});
+it('shows scores when enabled, previews a passage, and asks about it in the Reader', async () => {
+  localStorage.setItem('aviatlas-show-scores', '1');
+  const user = userEvent.setup();
+  renderApp('/discover?q=rotation');
+  await user.click(await screen.findByRole('button', { name: 'Preview passage from other.pdf' }));
+  const sheet = await screen.findByRole('dialog', { name: 'other.pdf' });
+  expect(within(sheet).getByText('Semantic #2 · 0.810')).toBeTruthy();
+  expect(within(sheet).getByText('Keyword #1 · 7.25')).toBeTruthy();
+  await user.click(within(sheet).getByRole('link', { name: 'Ask about this' }));
+  expect(await screen.findByText('Reader other.pdf page 7 asking about “Rotation evidence”')).toBeTruthy();
+});
+it('searches only the documents in the URL scope', async () => {
+  renderApp('/discover?q=rotation&documents=d1,d2');
+  await screen.findByRole('button', { name: 'Preview passage from other.pdf' });
+  expect(calls.find(c => c.url === '/api/v1/search')!.body).toEqual({ query: 'rotation', top_k: 20, method: 'hybrid', document_ids: ['d1', 'd2'] });
+  expect(screen.getByRole('combobox', { name: 'Scope' }).textContent).toContain('2 documents');
 });
 it('asks within the active collection and opens cited sources', async () => {
   const user = userEvent.setup();
@@ -68,11 +86,11 @@ it('asks within the active collection and opens cited sources', async () => {
 it('sends the chosen retrieval method', async () => {
   const user = userEvent.setup();
   renderApp('/discover');
-  await user.selectOptions(screen.getByLabelText('Retrieval method'), 'bm25');
+  await user.click(screen.getByRole('radio', { name: 'Keyword' }));
   await user.type(screen.getByRole('textbox', { name: 'Search content' }), 'rotation{Enter}');
-  await screen.findByText('Rotation evidence');
+  await screen.findByRole('button', { name: 'Preview passage from other.pdf' });
   expect(calls.find(c => c.url === '/api/v1/search')!.body).toMatchObject({ method: 'bm25' });
-  expect(screen.getByText('Keyword', { selector: 'span' })).toBeTruthy();
+  expect(screen.getByText(/1 passage in 1 document · Keyword/)).toBeTruthy();
 });
 it('the retrieval inspector shows terms, timings, every candidate list, and overlap', async () => {
   const user = userEvent.setup();

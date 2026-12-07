@@ -83,15 +83,7 @@ p { line-height: 1.6; }
 .collection-actions .btn { padding: 5px 8px; font-size: 12px; }
 
 /* Library views, search, and source-aware answers */
-.mode-toggle .btn.is-active { color: var(--amber-bright); border-color: var(--amber); background: var(--bg); }
-.search-form { display: flex; gap: 10px; }
-.search-form .input { flex: 1; min-width: 0; font-size: 13px; }
-.search-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-.search-hit { padding: 14px; }
-.search-hit-meta { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--amber-dim); }
-.search-hit-meta .source-name { color: var(--amber-bright); }
-.search-hit p { font-size: 12px; line-height: 1.8; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.search-hit .text-button, .selection-actions .text-button { font-size: 12px; padding: 6px 8px; }
+.selection-actions .text-button { font-size: 12px; padding: 6px 8px; }
 .library-assistant { display: flex; flex: 1; min-height: 480px; border: 1px solid var(--bezel); border-radius: 4px; overflow: hidden; }
 .library-assistant .assistant { flex: 1; border-left: 0; }
 .mode-toggle { display: flex; flex-shrink: 0; gap: 6px; padding: 9px 15px; background: var(--bg); border-bottom: 1px solid var(--bezel); }
@@ -106,10 +98,6 @@ p { line-height: 1.6; }
 .selection-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
 /* Retrieval scores and inspector */
-.search-form select { flex-shrink: 0; font-size: 12px; }
-.score-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; font-size: 12px; color: var(--amber-dim); }
-.score-badge { border: 1px solid var(--bezel); border-radius: 3px; padding: 2px 6px; white-space: nowrap; }
-.matched-terms { padding: 2px 0; overflow-wrap: anywhere; }
 .inspector-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 14px; margin: 14px 0; }
 .inspector-summary p { font-size: 12px; margin: 6px 0 0; line-height: 1.9; }
 .inspector-summary code { font-family: var(--font-lcd); border: 1px solid var(--bezel); padding: 1px 5px; margin-right: 5px; }
@@ -176,3 +164,11 @@ p { line-height: 1.6; }
 .claim-evidence { margin: 6px 0 0; padding: 4px 8px; border-left: 1px solid var(--green-ok); font-size: 12px; }
 .claim-evidence .btn { display: block; margin-top: 2px; }
 .verification-limits { text-align: left; }
+
+/* Inspector, logs, and answer-mode toggles (rebuilt in phases 6–7) */
+.mode-toggle .btn.is-active { color: var(--amber-bright); border-color: var(--amber); background: var(--bg); }
+.search-form { display: flex; gap: 10px; }
+.search-form .input { flex: 1; min-width: 0; font-size: 13px; }
+.search-hit-meta { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--amber-dim); }
+.search-hit-meta .source-name { color: var(--amber-bright); }
+.search-form select { flex-shrink: 0; font-size: 12px; }

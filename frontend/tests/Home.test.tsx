@@ -45,7 +45,7 @@ it('shows real counts, recent documents with their status, collections, and conv
   expect(screen.getByRole('link', { name: /Physics.*1 doc/ }).getAttribute('href')).toBe('/library?collection=c1');
   expect(screen.getByRole('link', { name: /Why does spin matter\?.*·.*mechanics\.pdf/ }).getAttribute('href')).toBe('/reader/d1?conversation=k1');
   expect(screen.getByRole('link', { name: /Compare the derivations.*Physics/ }).getAttribute('href')).toBe('/assistant?conversation=k2&collection=c1');
-  expect(screen.getByText(/Documents you open appear here/)).toBeTruthy();
+  expect(await screen.findByText(/Documents you open appear here/)).toBeTruthy();
   // No notes backend: nothing offers or counts notes.
   expect(within(screen.getByRole('main')).queryByRole('button', { name: /note/i })).toBeNull();
 });

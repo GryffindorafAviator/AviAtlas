@@ -1,28 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Search } from 'lucide-react';
 import { postJson, sourcePage, type SearchResponse, type Source } from '@/api';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Spinner } from '@/components/ui/spinner';
 import { plural } from '@/lib/format';
-
-const EXCERPT = 220;
-
-/** Wraps occurrences of the matched terms in <mark>; case-insensitive. */
-function highlightTerms(text: string, terms: string[] = []): ReactNode {
-  const words = terms.filter(t => t.trim()).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (!words.length) return text;
-  return text.split(new RegExp(`(${words.join('|')})`, 'gi')).map((part, i) =>
-    i % 2 ? <mark key={i} className="rounded-sm bg-highlight/25 px-0.5 text-foreground">{part}</mark> : part);
-}
-
-/** Excerpt starting near the first matched term so the hit is visible. */
-function excerpt(text: string, terms: string[] = []) {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  const at = Math.min(...terms.map(t => flat.toLowerCase().indexOf(t.toLowerCase())).filter(i => i >= 0), Infinity);
-  const start = at === Infinity || at < 60 ? 0 : flat.lastIndexOf(' ', at - 40) + 1;
-  const body = flat.slice(start, start + EXCERPT);
-  return `${start ? '…' : ''}${body}${start + EXCERPT < flat.length ? '…' : ''}`;
-}
+import { excerpt, highlightTerms } from '@/lib/highlight';
 
 /** Searches this document's indexed passages (not the PDF text layer) and opens a hit at its page or block. */
 export function DocumentSearch({ documentId, ready, onOpen }: { documentId: string; ready: boolean; onOpen: (hit: Source) => void }) {

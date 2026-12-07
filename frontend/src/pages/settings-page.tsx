@@ -7,9 +7,12 @@ import { PageHeader } from '@/components/shared/page-header';
 import { ScopeSelect } from '@/components/shared/scope-select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useCollections } from '@/hooks/use-collections';
 import { sourceHref } from '@/lib/nav';
+import { setShowScores, useShowScores } from '@/lib/preferences';
 
 function Appearance() {
   const { theme, setTheme } = useTheme();
@@ -28,6 +31,19 @@ function Appearance() {
   );
 }
 
+function ScoreSetting() {
+  const on = useShowScores();
+  return (
+    <Field orientation="horizontal" className="max-w-2xl rounded-xl bg-muted p-4 ring-1 ring-foreground/10">
+      <FieldContent>
+        <FieldLabel htmlFor="show-scores">Show retrieval scores</FieldLabel>
+        <FieldDescription>Adds semantic, keyword, and fused scores to Discover results and answer sources. Scores from different methods aren’t comparable.</FieldDescription>
+      </FieldContent>
+      <Switch id="show-scores" checked={on} onCheckedChange={setShowScores} />
+    </Field>
+  );
+}
+
 function DeveloperTools({ tool, onTool }: { tool: string; onTool: (tool: string) => void }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -36,6 +52,8 @@ function DeveloperTools({ tool, onTool }: { tool: string; onTool: (tool: string)
   const active = collections.find(c => c.collection_id === collectionId);
   const open = (source: Parameters<typeof sourceHref>[0], page?: number) => { const href = sourceHref(source, page); if (href) navigate(href); };
   return (
+    <div className="flex flex-col gap-6">
+    <ScoreSetting />
     <Tabs value={tool} onValueChange={onTool} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TabsList aria-label="Developer tools">
@@ -51,6 +69,7 @@ function DeveloperTools({ tool, onTool }: { tool: string; onTool: (tool: string)
       </TabsContent>
       <TabsContent value="logs"><LogsPanel onOpen={open} /></TabsContent>
     </Tabs>
+    </div>
   );
 }
 
