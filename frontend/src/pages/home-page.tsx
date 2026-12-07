@@ -157,7 +157,7 @@ function ContinueReading({ known, ready }: { known: Doc[]; ready: boolean }) {
                       <ItemDescription>
                         {[entry.page && entry.pages ? `Page ${entry.page} of ${entry.pages}` : formatNames[doc.source_format ?? 'pdf'], `opened ${timeAgo(entry.openedAt)}`].join(' · ')}
                       </ItemDescription>
-                      {position !== null && <Progress value={position} className="mt-1.5 h-1" aria-label={`Page ${entry.page} of ${entry.pages}`} />}
+                      {position !== null && <Progress value={position} className="mt-1.5 h-1 bg-background" aria-label={`Page ${entry.page} of ${entry.pages}`} />}
                     </ItemContent>
                   </Link>
                 </Item>

@@ -156,3 +156,14 @@
     }
   }
 }
+
+/* Markdown and table blocks in the text reader. */
+@layer components {
+  .prose-reader p { margin-block: 0.5rem; }
+  .prose-reader ul, .prose-reader ol { margin-block: 0.5rem; padding-left: 1.5rem; list-style: revert; }
+  .prose-reader a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+  .prose-reader code { font-family: var(--font-mono); font-size: 0.9em; }
+  .prose-reader table { margin-block: 0.5rem; border-collapse: collapse; font-size: 0.875rem; }
+  .prose-reader th, .prose-reader td { border: 1px solid var(--border); padding: 0.25rem 0.625rem; text-align: left; }
+  .prose-reader th { background: var(--muted); font-weight: 600; }
+}

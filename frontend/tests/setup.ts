@@ -1,4 +1,5 @@
-// jsdom lacks these browser APIs; Radix, next-themes, and the sidebar's mobile check need them.
+// jsdom lacks these browser APIs; Radix and the sidebar's mobile check need them.
+import React from 'react';
 import { vi } from 'vitest';
 
 if (typeof window !== 'undefined') {
@@ -12,3 +13,16 @@ if (typeof window !== 'undefined') {
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
 }
+
+// Resizable panels hit-test pointer events against element geometry, which is all zeros in jsdom,
+// so every click lands on a separator. Plain containers keep the layout's content testable.
+vi.mock('react-resizable-panels', () => {
+  type Props = { children?: React.ReactNode; className?: string; id?: string };
+  const box = ({ children, className, id }: Props) => React.createElement('div', { className, id }, children);
+  return {
+    Group: box, Panel: box,
+    Separator: ({ className }: Props) => React.createElement('div', { role: 'separator', className }),
+    usePanelRef: () => React.useRef(null),
+    useDefaultLayout: () => ({ defaultLayout: undefined, onLayoutChanged: () => undefined }),
+  };
+});

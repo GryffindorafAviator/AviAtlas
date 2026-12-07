@@ -73,7 +73,8 @@ it('shows a way back for unknown pages and missing documents', async () => {
   cleanup();
   vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'Document not found.' }, 404)));
   renderApp('/reader/missing');
-  expect(await screen.findByText('Document not found.')).toBeTruthy();
+  expect(await screen.findByText('Document not found')).toBeTruthy();
+  expect(screen.getByText(/may have been deleted/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Back to Library' }).getAttribute('href')).toBe('/library');
 });
 

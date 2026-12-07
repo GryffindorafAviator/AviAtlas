@@ -19,6 +19,17 @@ Phase 3, Library:
 - Search by name, filter by status and type, sort by date or name. Exact for up to 100 documents in view (one API request); above that the controls are disabled and the list is paged.
 - Details panel with every reported field; collection membership, create, rename, and delete in dialogs; process, retry, reprocess, and delete with confirmation and toasts. No more browser confirm/prompt.
 
+Phase 4, Reader:
+- Toolbar with page navigation (← → while the page has focus), zoom, fit width or page (remembered), download, and focus mode (hides panels and the sidebar; Esc exits).
+- Left panel: PDF bookmarks or text headings with the current section marked, lazily rendered page thumbnails, and search within the document (processed text, not the PDF text layer).
+- Right panel: Ask and Chunks; Notes shown as coming later. Both panels resize and collapse; sizes are remembered.
+- Citations and search hits open at their page with the cited region outlined, using the bounding boxes the parser already stores.
+- Without `?page=`, a PDF reopens at the last page read in this browser. Below 768px wide, one pane at a time with contents in a drawer.
+
+Polish:
+- Cards, the Library table, and older panels sit on the tinted surface instead of white; selected toggles use the Selected colour.
+- Not-found pages no longer overflow; a missing document says so instead of showing the HTTP error.
+
 ## M7 — Citation verification
 
 - Every answer gets local checks: uncited sentences, unknown citation numbers, numbers absent from the cited text (自动检查).

@@ -20,7 +20,6 @@ const chunk = (fields: Partial<Chunk>): Chunk => ({ chunk_id: 'c1', position: 1,
 let view: DocumentChunks;
 let calls: { url: string; method: string; body?: unknown }[];
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = vi.fn();
   view = { document_id: 'd1', status: 'indexed', chunks: [
     chunk({}), chunk({ chunk_id: 'c2', position: 2, content: 'Heat ftxt', original: 'Heat ftxt', page_range: [7, 7], section_title: 'Heat', kind: 'table', part: 1, parts: 2 })],

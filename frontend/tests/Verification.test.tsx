@@ -28,7 +28,6 @@ const report: VerificationReport = {
 let calls: string[];
 let verify: () => Response;
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = vi.fn();
   calls = [];
   verify = () => json(report);

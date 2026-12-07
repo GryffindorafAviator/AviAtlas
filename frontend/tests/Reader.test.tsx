@@ -17,7 +17,6 @@ vi.mock('react-pdf', () => ({
 }));
 const doc: Doc = { document_id: 'test-document', filename: 'book.pdf', title: null, status: 'indexed', page_count: 2, chunks_count: 5, last_error: null, uploaded_at: '2026-11-26' };
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -251,4 +250,22 @@ it('reports the PDF position as pages change', async () => {
   await waitFor(() => expect(onPosition).toHaveBeenLastCalledWith(4, 10));
   await user.click(screen.getByRole('button', { name: 'Next page' }));
   expect(onPosition).toHaveBeenLastCalledWith(5, 10);
+});
+
+it('searches within the document and opens a hit at its page with the region highlighted', async () => {
+  const server = chatServer({ other: (url, init) => url === '/api/v1/search' ? json({ query: 'torque', document_ids: [doc.document_id], skipped_document_ids: [], results: [
+    { chunk_id: 'h1', content: 'Torque is the rotational analogue of force.', page_range: [6, 6], matched_terms: ['torque'], section_title: 'Rotation',
+      provenance: [{ page_number: 6, bbox: { x0: 0.1, y0: 0.2, x1: 0.9, y1: 0.3 } }] }] }) : undefined });
+  vi.stubGlobal('fetch', server.fetcher);
+  const user = userEvent.setup();
+  render(<Reader doc={doc}/>);
+  await screen.findByText('PDF page 1');
+  await user.click(screen.getByRole('tab', { name: 'Search' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Search this document' }), 'torque{Enter}');
+  const hit = await screen.findByRole('button', { name: /rotational analogue/ });
+  expect(server.calls.find(c => c.url === '/api/v1/search')!.body).toMatchObject({ query: 'torque', document_ids: [doc.document_id] });
+  expect(hit.querySelector('mark')!.textContent).toBe('Torque');
+  await user.click(hit);
+  expect(screen.getByText('PDF page 6')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Clear highlight' })).toBeTruthy();
 });
