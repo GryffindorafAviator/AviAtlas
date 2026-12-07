@@ -8,5 +8,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { proxy: { '/api': 'http://127.0.0.1:8000' } },
-  test: { setupFiles: ['./tests/setup.ts'] },
+  // Generous timeouts: files run in parallel and the slower ones (Reader, KaTeX) can starve the rest.
+  test: { setupFiles: ['./tests/setup.ts'], testTimeout: 15000 },
 });

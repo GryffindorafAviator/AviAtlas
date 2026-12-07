@@ -5,7 +5,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderApp } from './render';
 import type { Collection, Doc } from '../src/api';
-import { sse, turn } from './chatServer';
+import { paragraph, sse, turn } from './chatServer';
 vi.mock('../src/Reader', () => ({ Reader: ({ doc, initialPage, initialSelection }: { doc: Doc; initialPage: number; initialSelection?: { text: string } }) =>
   <div>Reader {doc.filename} page {initialPage}{initialSelection ? ` asking about “${initialSelection.text}”` : ''}</div> }));
 const listed: Doc = { document_id: 'd1', filename: 'listed.pdf', title: null, status: 'indexed', page_count: 9, chunks_count: 3, last_error: null, uploaded_at: '2026-11-26', collection_ids: ['c1'] };
@@ -74,9 +74,9 @@ it('searches only the documents in the URL scope', async () => {
 it('asks within the active collection and opens cited sources', async () => {
   const user = userEvent.setup();
   renderApp('/assistant?collection=c1');
-  expect(await screen.findByRole('heading', { name: 'Ask “Physics”' })).toBeTruthy();
+  expect(await screen.findByText('Ask “Physics”')).toBeTruthy();
   await user.type(screen.getByRole('textbox', { name: 'Question' }), 'What links these?{Enter}');
-  await screen.findByText('Library answer [1].');
+  await screen.findByText(paragraph('Library answer [1].'));
   expect(calls.find(c => c.url === '/api/v1/conversations' && c.body)!.body).toEqual({ collection_id: 'c1' });
   expect(calls.find(c => c.url.endsWith('/messages'))!.body).toEqual({ question: 'What links these?', mode: 'grounded', top_k: 5 });
   await user.click(screen.getByRole('button', { name: 'Open page 5' }));

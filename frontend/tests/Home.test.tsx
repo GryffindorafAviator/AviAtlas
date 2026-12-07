@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { Collection, Conversation, Doc } from '../src/api';
 import { readingHistory, recordReading } from '../src/lib/reading';
 import { renderApp } from './render';
-import { sse, turn } from './chatServer';
+import { sse, turn, paragraph } from './chatServer';
 
 vi.mock('../src/Reader', () => ({ Reader: ({ doc }: { doc: Doc }) => <div>Reader {doc.filename}</div> }));
 const book: Doc = { document_id: 'd1', filename: 'mechanics.pdf', title: null, status: 'indexed', page_count: 408, chunks_count: 9, last_error: null, uploaded_at: '2026-11-26T00:00:00Z', collection_ids: [] };
@@ -64,7 +64,7 @@ it('asks from Home in a new library conversation, not the latest existing one', 
   renderApp('/');
   await screen.findByText('1 document · 1 collection');
   await user.type(screen.getByRole('textbox', { name: 'Question' }), 'What is spin?{Enter}');
-  expect(await screen.findByText('Answer [1].')).toBeTruthy();
+  expect(await screen.findByText(paragraph('Answer [1].'))).toBeTruthy();
   expect(posts.find(p => p.url === '/api/v1/conversations')!.body).toEqual({});
   expect(posts.filter(p => p.url.endsWith('/messages'))).toEqual([{ url: '/api/v1/conversations/new/messages', body: { question: 'What is spin?', mode: 'grounded', top_k: 5 } }]);
 });

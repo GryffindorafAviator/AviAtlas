@@ -218,7 +218,7 @@ function conversationTarget(c: Conversation, names: Map<string, string>, collect
     const id = c.document_ids[0];
     return { href: `/reader/${id}?conversation=${c.conversation_id}`, scope: names.get(id) ?? '1 document' };
   }
-  if (c.document_ids?.length) return { href: null, scope: plural(c.document_ids.length, 'document') };
+  if (c.document_ids?.length) return { href: `/assistant?conversation=${c.conversation_id}`, scope: plural(c.document_ids.length, 'document') };
   const params = new URLSearchParams({ conversation: c.conversation_id });
   if (c.collection_id) params.set('collection', c.collection_id);
   const collection = collections.find(x => x.collection_id === c.collection_id);
