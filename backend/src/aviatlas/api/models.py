@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 
 from aviatlas.retrieval.models import RetrievalResult
+from aviatlas.storage.task_repository import ProcessingTask
 
 
 class DocumentUploadResponse(BaseModel):
@@ -15,6 +16,7 @@ class DocumentUploadResponse(BaseModel):
     document_id: UUID
     filename: str
     status: str
+    task_id: UUID | None = None
     message: str
 
 
@@ -76,6 +78,7 @@ class ReadingProgress(ReadingProgressInput):
 
 class DocumentSummary(BaseModel):
     document_id: UUID
+    task_id: UUID | None = None
     processing_version: int = 0
     generation_id: UUID | None = None
     filename: str
@@ -109,6 +112,7 @@ class DocumentListResponse(BaseModel):
     offset: int
 
 class ProcessingResponse(BaseModel):
+    task_id: UUID | None = None
     document_id: UUID
     status: str
     message: str = "Document queued. Poll the document detail endpoint for status."
@@ -354,6 +358,13 @@ class LogDetail(LogSummary):
 
 class LogListResponse(BaseModel):
     items: list[LogSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class ProcessingTaskList(BaseModel):
+    items: list[ProcessingTask]
     total: int
     limit: int
     offset: int

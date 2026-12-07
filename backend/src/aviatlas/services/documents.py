@@ -45,6 +45,7 @@ class DocumentService:
                  upload_dir: Path, parser_factory: Callable[[], Parser],
                  chunker: Chunker, embedder: Embedder | None,
                  keywords: KeywordIndex | None = None, tokenizer=tokenize, corrections=None):
+        self.tasks = None
         self.repository = repository
         self.corrections = corrections
         self.vectors = vectors
@@ -129,6 +130,8 @@ class DocumentService:
             return progress
 
     def enqueue(self, document_id: UUID, retry_only: bool = False) -> DocumentRecord:
+        if self.tasks is not None:
+            return self.tasks.enqueue(document_id, retry_only=retry_only)
         lock = self._lock_for(document_id)
         if not lock.acquire(blocking=False):
             raise DocumentBusy("Document is being processed. Please wait.")
@@ -148,6 +151,9 @@ class DocumentService:
             lock.release()
 
     def process_queued(self, document_id: UUID) -> None:
+        if self.tasks is not None:
+            self.tasks.run_document(document_id)
+            return
         with self._lock_for(document_id):
             record = self.repository.get(document_id)
             if record is None or record.status != "queued":
@@ -237,8 +243,11 @@ class DocumentService:
 
     def recover_interrupted(self) -> None:
         self.recover_publications()
+        managed = self.tasks.recover() if self.tasks is not None else set()
         # One server process only: any in-flight records belong to the previous run.
         for record in self.repository.all_records():
+            if record.id in managed:
+                continue
             if record.status in {"queued", "parsing", "indexing"} and record.indexed_chunks and self._indexes_ready(record):
                 # An interrupted reprocess never touched the serving version.
                 record.set_status("indexed")
@@ -310,7 +319,7 @@ class DocumentService:
         finally:
             lock.release()
 
-    def _parse(self, document_id: UUID) -> ParseResult:
+    def _parse(self, document_id: UUID, *, generation_id: UUID | None = None) -> ParseResult:
         record = self.repository.get(document_id)
         if record is None:
             raise DocumentNotFound("Document not found.")
@@ -346,7 +355,7 @@ class DocumentService:
             candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
             candidate.parsed_at = datetime.now(timezone.utc)
             candidate.processing_version = record.processing_version + 1
-            candidate.generation_id = uuid4()
+            candidate.generation_id = generation_id or uuid4()
             candidate.set_status("indexed")
             candidate.metadata.pop("last_error", None)
             publication = {

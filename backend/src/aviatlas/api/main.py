@@ -1,4 +1,5 @@
 """HTTP routes and transport-level validation for AviAtlas."""
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -17,6 +18,8 @@ from aviatlas.api.models import (
 )
 from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
 from aviatlas.storage.document_registry import DocumentStatus
+from aviatlas.storage.task_repository import ProcessingTask, TaskStatus
+from aviatlas.api.models import ProcessingTaskList
 from typing import Literal
 from aviatlas.api.models import (
     AttachCorrection, ChunkOutput, ChunkUpdate, DocumentChunks, LogDetail, LogListResponse, LogSummary,
@@ -28,18 +31,36 @@ from aviatlas.parsing.formats import MEDIA_TYPES
 from aviatlas.services.models import ScopeRequest, Selection
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, CollectionNotFound, ConversationBusy, ConversationNotFound, DuplicateDocument,
-    DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
+    TaskNotFound, DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
     DocumentProcessingFailed, RetrievalUnavailable, GenerationUnavailable, GenerationFailed,
 )
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    provider = application.dependency_overrides.get(get_services, get_services)
+    services = await run_in_threadpool(provider)
+    tasks = services.documents.tasks
+    if tasks is not None:
+        tasks.start()
+    try:
+        yield
+    finally:
+        if tasks is not None:
+            await run_in_threadpool(tasks.stop)
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AviAtlas API",
     description="Backend API for AviAtlas - Intelligent Document Parsing and Retrieval",
     version="0.1.0",
 )
 
 _ERROR_STATUS = {
+    TaskNotFound: 404,
     ChunkNotFound: 404, CorrectionNotFound: 404, CollectionNotFound: 404, ConversationNotFound: 404, ConversationBusy: 409, DocumentBusy: 409, DuplicateDocument: 409, InvalidInput: 400, DocumentNotFound: 404, DocumentNotReady: 400,
     DocumentProcessingFailed: 500, RetrievalUnavailable: 503,
     GenerationUnavailable: 503, GenerationFailed: 502,
@@ -67,9 +88,10 @@ def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(.
         collection_service(services).replace_memberships(record.id, [collection_id])
     if auto_process:
         record = services.documents.enqueue(record.id)
-        background_tasks.add_task(services.documents.process_queued, record.id)
+        schedule_processing(background_tasks, services, record.id)
     return DocumentUploadResponse(
         document_id=record.id, filename=record.filename, status=record.status,
+        task_id=record.metadata.get("processing_task_id") if auto_process else None,
         message="File uploaded and queued for processing." if auto_process else "File uploaded successfully.",
     )
 
@@ -195,6 +217,7 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
     return DocumentSummary(
         document_id=record.id, filename=record.filename, title=record.title,
         processing_version=record.processing_version, generation_id=record.generation_id,
+        task_id=record.metadata.get("processing_task_id"),
         status=record.status, uploaded_at=record.uploaded_at,
         last_updated_at=record.last_updated_at, parsed_at=record.parsed_at,
         indexed_at=record.indexed_at, page_count=record.metadata.get("page_count"),
@@ -252,15 +275,15 @@ def save_reading_progress(document_id: UUID, request: ReadingProgressInput,
 def process_document(document_id: UUID, background_tasks: BackgroundTasks,
                      services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id)
-    background_tasks.add_task(services.documents.process_queued, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status)
+    schedule_processing(background_tasks, services, document_id)
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
 
 @app.post("/api/v1/documents/{document_id}/retry", response_model=ProcessingResponse, status_code=202)
 def retry_document(document_id: UUID, background_tasks: BackgroundTasks,
                    services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id, retry_only=True)
-    background_tasks.add_task(services.documents.process_queued, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status)
+    schedule_processing(background_tasks, services, document_id)
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
 
 @app.delete("/api/v1/documents/{document_id}", status_code=204)
 def delete_document(document_id: UUID, services: Services = Depends(get_services)):
@@ -435,3 +458,38 @@ def verify_answer(conversation_id: UUID, message_id: UUID, services: Services = 
     if services.verification is None:
         raise HTTPException(status_code=503, detail="Verification is unavailable.")
     return services.verification.verify(conversation_id, message_id)
+
+
+def task_service(services: Services):
+    if services.documents.tasks is None:
+        raise HTTPException(status_code=503, detail="Persistent processing tasks are unavailable.")
+    return services.documents.tasks
+
+
+@app.get("/api/v1/tasks", response_model=ProcessingTaskList)
+def list_tasks(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+               document_id: UUID | None = None, status: TaskStatus | None = None,
+               services: Services = Depends(get_services)):
+    if document_id is not None:
+        services.documents.get(document_id)
+    items, total = task_service(services).repository.list(limit, offset, document_id=document_id, status=status)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@app.get("/api/v1/tasks/{task_id}", response_model=ProcessingTask)
+def get_task(task_id: UUID, services: Services = Depends(get_services)):
+    return task_service(services).get(task_id)
+
+
+@app.post("/api/v1/tasks/{task_id}/retry", response_model=ProcessingTask, status_code=202)
+def retry_task(task_id: UUID, background_tasks: BackgroundTasks, services: Services = Depends(get_services)):
+    task = task_service(services).retry(task_id)
+    schedule_processing(background_tasks, services, task.document_id)
+    return task
+
+
+def schedule_processing(background_tasks: BackgroundTasks, services: Services, document_id: UUID):
+    # Production uses one bounded dispatcher. Lightweight adapters retain the
+    # existing BackgroundTasks behavior without requiring a durable task store.
+    if services.documents.tasks is None:
+        background_tasks.add_task(services.documents.process_queued, document_id)

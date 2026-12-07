@@ -49,3 +49,7 @@ class ChunkNotFound(ServiceError):
 
 class CorrectionNotFound(ServiceError):
     pass
+
+
+class TaskNotFound(ServiceError):
+    pass

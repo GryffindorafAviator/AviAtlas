@@ -38,9 +38,10 @@ current single-process service.
 - Library filters currently load snapshots before filtering. Database-side indexing
   and queries will be needed for large libraries.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
-  durable task scheduling and chunk-edit publication recovery remain outstanding.
+  durable task scheduling is implemented below; chunk-edit publication recovery
+  remains outstanding.
 - URL acquisition, temporary resources, notes/annotations, MCP/Notion export,
-  durable background jobs and production deployment remain outstanding.
+  production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -100,3 +101,71 @@ corruption and multi-process coordination are outside these tests.
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **176 passed**.
 `git diff --check` passed. No retrieval or generation strategy changed, so no new
 quality benchmark is claimed.
+
+## Phase 1 follow-up: durable processing tasks
+
+The default application composition now attaches a SQLite task repository and a
+single background dispatcher to document processing. No queue server or additional
+runtime dependency is required. Additive schema initialization creates
+`processing_tasks`, an index for due work and a partial unique index allowing one
+queued/running task per document. Enqueue commits the task and queued document
+snapshot in one transaction. Task claiming uses a compare-and-swap transition;
+per-document locks also exclude concurrent processing, deletion and metadata writes.
+
+Task states are `queued`, `running`, `succeeded` and `failed`. Stored fields include
+attempt count, maximum attempts, creation/update/start/finish timestamps, next
+available time, a sanitized failure summary and the target generation UUID.
+The default policy allows **3 total attempts** (the initial attempt plus 2 retries),
+with 2-second and 4-second delays. Missing source files end the task immediately.
+Other processing failures receive bounded retries; a failed reprocess can leave
+its previous indexed version available. A manual retry creates a new task linked
+through `retry_of`, preserving the old task and its attempt budget. Only the latest
+failed task for a document can be manually retried.
+
+Startup first replays prepared publications, then reconciles tasks. An already
+published target generation is marked successful without running a parser or
+embedding provider again. Unfinished attempts are requeued within their existing
+budget; exhausted attempts are marked failed. A transient completion-write error
+can also be reconciled by the running dispatcher after the executor releases its
+document lock. Existing queued documents without task records keep the earlier
+interruption policy and can be retried explicitly.
+
+The FastAPI lifespan initializes/reconciles services before accepting requests,
+starts the dispatcher and stops it on shutdown. Managed processing no longer
+spawns a separate FastAPI background job for each request. Shutdown waits for the
+current native parser/model call to finish; pending work stays durable. Lightweight
+in-memory/test compositions without a task service retain the previous behavior.
+Direct users of `get_services()` outside ASGI must explicitly start/stop the task
+service if they want automatic dispatch.
+
+### API additions
+
+- `GET /api/v1/tasks?document_id=...&status=...&limit=20&offset=0`: filtered,
+  paginated history, including the total before pagination.
+- `GET /api/v1/tasks/{task_id}`: state, attempts, timestamps and failure summary.
+- `POST /api/v1/tasks/{task_id}/retry`: returns a new queued task with HTTP 202.
+  Nonfailed or superseded tasks return 409; unknown tasks return 404.
+- Upload, process and document-retry responses add a nullable `task_id` while
+  preserving their existing fields. Document summaries expose the associated
+  `task_id` for polling. Uploads with `auto_process=false` do not create tasks.
+- Deleting a document cascades to its task history and pending publication. A
+  running document remains protected from deletion by the processing lock.
+
+### Validation and limits
+
+Tests cover atomic enqueue rollback, duplicate claims, exponential delay,
+attempt exhaustion, manual retry history, source removal, old-version availability,
+publication/task reconciliation, transient completion-write failure, worker and
+HTTP lifespan behavior, pagination and error contracts. Fresh child processes
+also exit abruptly while queued, during parsing and after publication; restart
+recovers the task without generating the same published version twice.
+
+This remains a **single API process** design; do not run multiple Uvicorn workers
+against the same data directory. Interrupted parsing restarts from the beginning
+of the pipeline; it does not checkpoint individual parser/model calls. The legacy
+synchronous parse endpoint remains available and does not create background tasks.
+Hard execution timeouts and cancellation of native parsing/model calls, task
+retention policies and multi-process worker coordination remain future work.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **194 passed**.
+`git diff --check` passed. Retrieval/generation strategies were unchanged.
