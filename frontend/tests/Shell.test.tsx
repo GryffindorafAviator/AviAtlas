@@ -84,3 +84,14 @@ it('collapses the sidebar and keeps the choice in a cookie', async () => {
   await user.click(screen.getByRole('button', { name: 'Toggle sidebar' }));
   expect(document.cookie).toContain('sidebar_state=false');
 });
+
+it('names each page in the tab title and offers a skip link to the main content', async () => {
+  const user = userEvent.setup();
+  renderApp('/library');
+  await waitFor(() => expect(document.title).toBe('Library · AviAtlas'));
+  expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#main');
+  expect(document.getElementById('main')!.tagName).toBe('MAIN');
+  expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeTruthy();
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await waitFor(() => expect(document.title).toBe('Settings · AviAtlas'));
+});

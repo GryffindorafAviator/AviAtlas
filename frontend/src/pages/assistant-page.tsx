@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useChat, useConversationList } from '@/hooks/use-chat';
 import { useCollections } from '@/hooks/use-collections';
 import { useDocumentNames } from '@/hooks/use-document-names';
+import { useTitle } from '@/hooks/use-title';
 import { sourceHref } from '@/lib/nav';
 import { useShowScores } from '@/lib/preferences';
 
@@ -88,6 +89,7 @@ export function AssistantPage() {
     : draftScope.collectionId ? scopeLabel({ document_ids: null, collection_id: draftScope.collectionId }, names, collections) : 'your library';
   const quotedScope = active || draftScope.documentIds?.length || draftScope.collectionId ? `“${scopeName}”` : scopeName;
   const disabledNotice = !chat.conversationId && total === 0 ? 'There are no documents in this scope yet. Upload one in the Library.' : undefined;
+  useTitle(active ? `${active.title || 'Untitled conversation'} · Assistant` : 'Assistant');
   const singleDocument = active?.document_ids?.length === 1 ? active.document_ids[0] : null;
 
   function openConversation(id: string | null) {

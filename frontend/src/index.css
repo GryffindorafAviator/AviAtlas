@@ -3,7 +3,6 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/jetbrains-mono";
-@import "./legacy.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

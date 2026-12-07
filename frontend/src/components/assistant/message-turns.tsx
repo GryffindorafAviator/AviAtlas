@@ -103,7 +103,7 @@ export function AnswerTurn({ message: m, question, fallbackName, conversationId,
       {!!m.removed_source_count && <p className="text-xs text-muted-foreground">{plural(m.removed_source_count, 'source')} came from deleted documents.</p>}
       {!!sources.length && (
         <section aria-label="Sources" className="flex flex-col gap-1.5">
-          <h4 className="text-xs font-medium text-muted-foreground">Sources · {sources.length}</h4>
+          <p className="text-xs font-medium text-muted-foreground">Sources · {sources.length}</p>
           {sources.map((s, i) => <SourceItem key={`${s.chunk_id}-${i}`} source={s} index={i} fallbackName={fallbackName} actions={actions} />)}
         </section>
       )}

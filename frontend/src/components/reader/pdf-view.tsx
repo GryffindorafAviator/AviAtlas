@@ -32,7 +32,8 @@ export function PdfView({ documentId, page, width, highlight, stageRef, onLoad, 
     <div ref={stageRef} tabIndex={0} role="region" aria-label={`Page ${page}`} aria-keyshortcuts="ArrowLeft ArrowRight"
       onMouseUp={onSelect} onKeyUp={onSelect} onKeyDown={keyDown}
       className="min-h-0 flex-1 overflow-auto bg-muted/70 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-6">
-      <Document file={`/api/v1/documents/${documentId}/file`} onLoadSuccess={onLoad}
+      {/* Links inside the PDF (references, contents) turn to their page. */}
+      <Document file={`/api/v1/documents/${documentId}/file`} onLoadSuccess={onLoad} onItemClick={({ pageNumber }) => onTurn(pageNumber - page)}
         loading={<p className="py-16 text-center text-sm text-muted-foreground">Opening PDF…</p>}
         error={<p role="alert" className="py-16 text-center text-sm text-destructive">Couldn’t open the PDF. Check that the original file still exists, then reopen the document.</p>}>
         <Page pageNumber={page} width={width} className="mx-auto w-fit bg-white shadow-md ring-1 ring-foreground/10"

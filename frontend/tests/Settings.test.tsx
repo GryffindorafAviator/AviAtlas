@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); delete
 it('changes text size immediately and remembers it', async () => {
   const user = userEvent.setup();
   renderApp('/settings');
-  await user.click(screen.getByRole('radio', { name: 'Large' }));
+  await user.click(await screen.findByRole('radio', { name: 'Large' }));
   expect(document.documentElement.dataset.textSize).toBe('large');
   expect(localStorage.getItem('aviatlas-text-size')).toBe('large');
   await user.click(screen.getByRole('radio', { name: 'Default' }));
@@ -31,7 +31,7 @@ it('changes text size immediately and remembers it', async () => {
 it('sets the PDF zoom the Reader opens with', async () => {
   const user = userEvent.setup();
   renderApp('/settings?section=reading');
-  await user.click(screen.getByRole('combobox', { name: 'PDF zoom' }));
+  await user.click(await screen.findByRole('combobox', { name: 'PDF zoom' }));
   await user.click(await screen.findByRole('option', { name: 'Fit page' }));
   expect(JSON.parse(localStorage.getItem('aviatlas-reader-zoom')!)).toEqual({ fit: 'page' });
 });
@@ -40,7 +40,7 @@ it('turning off resume opens documents at page 1, and history can be cleared', a
   recordReading('d1', { page: 12, pages: 40 });
   const user = userEvent.setup();
   renderApp('/settings?section=reading');
-  expect(screen.getByText('1 document remembered on this device for Continue reading.')).toBeTruthy();
+  expect(await screen.findByText('1 document remembered on this device for Continue reading.')).toBeTruthy();
   await user.click(screen.getByRole('switch', { name: 'Reopen where I left off' }));
   await user.click(screen.getByRole('button', { name: 'Clear history' }));
   await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear history' }));

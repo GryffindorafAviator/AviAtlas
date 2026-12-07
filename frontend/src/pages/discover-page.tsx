@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useCollections } from '@/hooks/use-collections';
 import { plural } from '@/lib/format';
 import { useShowScores } from '@/lib/preferences';
+import { useTitle } from '@/hooks/use-title';
 
 const PAGE = 20, MORE = 50; // MORE is the API's maximum
 const METHODS: { value: RetrievalMethod; hint: string }[] = [
@@ -76,6 +77,7 @@ export function DiscoverPage() {
   const { query, method, scope, update } = useSearchState();
   const { collections } = useCollections();
   const showScores = useShowScores();
+  useTitle(query ? `${query} · Discover` : 'Discover');
   const [draft, setDraft] = useState(query);
   const [limit, setLimit] = useState(PAGE);
   const [data, setData] = useState<SearchResponse | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState('');

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Reader } from '../src/Reader';
 import type { Chunk, Doc, DocumentChunks } from '../src/api';
@@ -65,9 +65,9 @@ it('edits, excludes, and restores a chunk', async () => {
   await user.click(within(card('Rotation, fixed')).getByRole('button', { name: 'Exclude' }));
   expect(await within(card('Rotation, fixed')).findByText('Excluded')).toBeTruthy();
   expect(calls.filter(c => c.method === 'PATCH').at(-1)!.body).toEqual({ excluded: true });
-  await user.click(screen.getByRole('button', { name: 'Excluded 1' }));
+  await user.click(screen.getByRole('radio', { name: 'Excluded 1' }));
   expect(screen.queryByText('Heat ftxt')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'All 2' }));
+  await user.click(screen.getByRole('radio', { name: 'All 2' }));
   await user.click(within(card('Rotation, fixed')).getByRole('button', { name: 'Restore original' }));
   expect(await screen.findByText('Rotation text')).toBeTruthy();
   expect(calls.filter(c => c.method === 'PATCH').at(-1)!.body).toEqual({ text: null });
@@ -85,10 +85,10 @@ it('applies an orphaned correction to a suggested chunk, or discards it', async 
 });
 
 it('discarding asks first, and locating a chunk jumps to its page', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = await openChunks();
   await user.click(screen.getByRole('button', { name: 'Discard correction' }));
-  expect(calls.some(c => c.method === 'DELETE' && c.url.endsWith('/corrections/k1'))).toBe(true);
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
+  await waitFor(() => expect(calls.some(c => c.method === 'DELETE' && c.url.endsWith('/corrections/k1'))).toBe(true));
   await user.click(within(card('Heat ftxt')).getByRole('button', { name: 'Show in document' }));
   expect(await screen.findByText('PDF page 7')).toBeTruthy();
 });
