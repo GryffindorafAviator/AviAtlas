@@ -224,12 +224,11 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
           </TabsTrigger>
         </TabsList>
       </div>
-      <TabsContent value="ask" forceMount className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden [&>.assistant]:flex-1 [&>.assistant]:border-0">
+      <TabsContent value="ask" forceMount className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ">
         <Assistant
           scope={{ document_ids: [doc.document_id] }}
-          title="Ask this document" subtitle="Answers cite the passages they come from."
           disabledNotice={ready ? undefined : doc.status === 'failed' ? 'Processing failed. Retry it from the Library.' : 'You can ask questions once the document is ready.'}
-          status={<span className="pill">{doc.status !== 'indexed' && ready ? 'Reprocessing · still answerable' : statusNames[doc.status] ?? doc.status}</span>}
+          status={doc.status !== 'indexed' && <Badge variant="outline" className="shrink-0 font-normal">{ready ? 'Reprocessing · still answerable' : statusNames[doc.status] ?? doc.status}</Badge>}
           placeholder="What would you like to know about this document?"
           suggestions={['What are the main questions this document discusses?', 'What method does it propose?']}
           fallbackName={doc.filename}

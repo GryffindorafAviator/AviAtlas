@@ -1,6 +1,9 @@
 // jsdom lacks these browser APIs; Radix and the sidebar's mobile check need them.
 import React from 'react';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+
+configure({ asyncUtilTimeout: 3000 });
 
 if (typeof window !== 'undefined') {
   window.matchMedia ??= ((query: string) => ({

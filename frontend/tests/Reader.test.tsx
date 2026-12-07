@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Reader } from '../src/Reader';
 import type { Doc } from '../src/api';
-import { chatServer, conversation, hangingStream, json, message, sse, turn } from './chatServer';
+import { chatServer, conversation, hangingStream, json, message, paragraph, sse, turn } from './chatServer';
 
 vi.mock('react-pdf', () => ({
   pdfjs: { GlobalWorkerOptions: {} },
@@ -30,7 +30,7 @@ it('clicking Send starts a document conversation and streams the answer', async 
   render(<React.StrictMode><Reader doc={doc}/></React.StrictMode>);
   await user.type(screen.getByRole('textbox'), 'What does this document explain?');
   await user.click(screen.getByRole('button', { name: 'Send' }));
-  await screen.findByText('A grounded answer [1].');
+  await screen.findByText(paragraph('A grounded answer [1].'));
   expect(server.calls.filter(c => c.method === 'POST').map(c => c.url)).toEqual(['/api/v1/conversations', expect.stringMatching(/\/conversations\/c\d+\/messages$/)]);
   expect(server.calls.find(c => c.method === 'POST')!.body).toEqual({ document_ids: [doc.document_id] });
   expect(lastPost(server)).toEqual({ question: 'What does this document explain?', mode: 'grounded', top_k: 5 });
@@ -94,11 +94,11 @@ it('open mode labels model-supplied content and warns about unknown citations', 
   vi.stubGlobal('fetch', server.fetcher);
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
-  await user.click(screen.getByRole('button', { name: 'Allow model knowledge' }));
+  await user.click(screen.getByRole('radio', { name: 'Allow model knowledge' }));
   await user.type(screen.getByRole('textbox'), 'Why?{Enter}');
   await screen.findByText(/cites sources that do not exist/);
   expect(lastPost(server).mode).toBe('open');
-  expect(screen.getByText('From the book [1].')).toBeTruthy();
+  expect(screen.getByText(paragraph('From the book [1].'))).toBeTruthy();
   const model = screen.getByText('Background knowledge.').closest('section')!;
   expect(model.className).toContain('segment-model');
   expect(model.textContent).toContain('From the model');
@@ -155,10 +155,11 @@ it('reopens the latest conversation for this document and follows up in it', asy
   vi.stubGlobal('fetch', server.fetcher);
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
-  expect(await screen.findByText('Turning about an axis [1].')).toBeTruthy();
+  expect(await screen.findByText(paragraph('Turning about an axis [1].'))).toBeTruthy();
   expect(screen.getByText('1 source came from deleted documents.')).toBeTruthy();
-  const picker = screen.getByLabelText('Conversation') as HTMLSelectElement;
-  expect([...picker.options].map(o => o.text)).toEqual(['Rotation']);
+  await user.click(screen.getByRole('combobox', { name: 'Conversation' }));
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Rotation']);
+  await user.keyboard('{Escape}');
   await user.type(screen.getByRole('textbox'), 'And its velocity?{Enter}');
   await screen.findByText('It is a vector.');
   expect(server.calls.filter(c => c.url === '/api/v1/conversations' && c.method === 'POST')).toHaveLength(0);
@@ -180,26 +181,35 @@ it('stop aborts the stream and keeps the partial answer', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
 });
-it('starts a new conversation and deletes the current one', async () => {
+it('starts a new conversation, renames, and deletes the current one after confirming', async () => {
   const first = conversation({ title: 'First', document_ids: [doc.document_id] });
   const second = conversation({ title: 'Second', document_ids: [doc.document_id] });
   const server = chatServer({ conversations: [first, second], details: {
     [first.conversation_id]: [message({ role: 'user', content: 'first question' })],
-    [second.conversation_id]: [message({ role: 'user', content: 'second question' })] } });
+    [second.conversation_id]: [message({ role: 'user', content: 'second question' })] }});
   vi.stubGlobal('fetch', server.fetcher);
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   const user = userEvent.setup();
   render(<Reader doc={doc}/>);
   await screen.findByText('first question');
   await user.click(screen.getByRole('button', { name: 'New conversation' }));
   expect(screen.queryByText('first question')).toBeNull();
   expect(screen.getByText('Ask about what you’re reading')).toBeTruthy();
-  await user.selectOptions(screen.getByLabelText('Conversation'), first.conversation_id);
+  await user.click(screen.getByRole('combobox', { name: 'Conversation' }));
+  await user.click(screen.getByRole('option', { name: 'First' }));
   await screen.findByText('first question');
-  await user.click(screen.getByRole('button', { name: 'Delete conversation' }));
+  await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+  const title = await screen.findByRole('textbox', { name: 'Title' });
+  await user.clear(title); await user.type(title, 'Spin{Enter}');
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Conversation' }).textContent).toBe('Spin'));
+  expect(server.calls.find(c => c.method === 'PATCH')!.body).toEqual({ title: 'Spin' });
+  await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete conversation…' }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
   await screen.findByText('second question');
   expect(server.calls.some(c => c.method === 'DELETE' && c.url.endsWith(first.conversation_id))).toBe(true);
-  expect([...(screen.getByLabelText('Conversation') as HTMLSelectElement).options].map(o => o.text)).toEqual(['Second']);
+  await user.click(screen.getByRole('combobox', { name: 'Conversation' }));
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Second']);
 });
 it('reads a Markdown document by blocks and locates cited paragraphs', async () => {
   const md: Doc = { ...doc, document_id: 'md-doc', filename: 'notes.md', source_format: 'markdown', page_count: null };

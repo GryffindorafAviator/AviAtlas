@@ -33,6 +33,14 @@ Phase 5, Discover:
 - Retrieval scores are hidden unless Settings → Developer tools → Show retrieval scores is on (also applies to answer sources).
 - Links to page 1 now open page 1 instead of resuming the last page read.
 
+Phase 6, Assistant:
+- Conversation history across all scopes (library, collection, chosen documents, one document) with rename and delete; the open conversation is in the URL.
+- A new conversation's scope is picked before the first question; an existing one shows its scope (and opens in the Reader when it is one document).
+- Answers render Markdown, tables, code, and KaTeX math; [n] citations are buttons that open the cited passage (Assistant) or jump to it (Reader).
+- Model-supplied segments stay labelled; automatic checks and the citation check are restyled; Research is shown as coming later.
+- The Reader's Ask panel shares the same pieces: conversation picker, rename, delete with confirmation.
+- Fixed: model output with `\[ … \]` followed by citations no longer breaks math rendering; KaTeX CSS now matches the renderer version.
+
 Polish:
 - Cards, the Library table, and older panels sit on the tinted surface instead of white; selected toggles use the Selected colour.
 - Not-found pages no longer overflow; a missing document says so instead of showing the HTTP error.

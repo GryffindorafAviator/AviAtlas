@@ -60,6 +60,10 @@ export function chatServer({ conversations = [], details = {}, reply, other }: O
     }
     const match = url.match(/^\/api\/v1\/conversations\/([^/]+)(\/messages)?$/);
     if (match && match[2]) return reply ? reply(body, init) : json({ detail: 'no reply configured' }, 500);
+    if (match && method === 'PATCH') {
+      conversations = conversations.map(c => c.conversation_id === match[1] ? { ...c, title: body.title } : c);
+      return json(conversations.find(c => c.conversation_id === match[1]));
+    }
     if (match && method === 'DELETE') { conversations = conversations.filter(c => c.conversation_id !== match[1]); return new Response(null, { status: 204 }); }
     if (match) {
       const found = conversations.find(c => c.conversation_id === match[1]);
@@ -69,3 +73,6 @@ export function chatServer({ conversations = [], details = {}, reply, other }: O
   });
   return { fetcher, calls, posts: () => calls.filter(c => c.url.endsWith('/messages')) };
 }
+
+/** Matches a paragraph by its full text, so answers with citation buttons like [1] can be found. */
+export const paragraph = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;

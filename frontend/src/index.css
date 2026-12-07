@@ -167,3 +167,29 @@
   .prose-reader th, .prose-reader td { border: 1px solid var(--border); padding: 0.25rem 0.625rem; text-align: left; }
   .prose-reader th { background: var(--muted); font-weight: 600; }
 }
+
+/* Answers: Markdown, tables, code, math, and citation chips. */
+@layer components {
+  .prose-answer { font-size: 0.9375rem; line-height: 1.7; overflow-wrap: anywhere; }
+  .prose-answer > * + * { margin-top: 0.75rem; }
+  .prose-answer h1, .prose-answer h2, .prose-answer h3, .prose-answer h4 { font-weight: 600; line-height: 1.35; margin-top: 1.25rem; }
+  .prose-answer h1 { font-size: 1.25rem; } .prose-answer h2 { font-size: 1.125rem; } .prose-answer h3, .prose-answer h4 { font-size: 1rem; }
+  .prose-answer ul, .prose-answer ol { padding-left: 1.5rem; list-style: revert; }
+  .prose-answer li + li { margin-top: 0.25rem; }
+  .prose-answer a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+  .prose-answer blockquote { border-left: 2px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+  .prose-answer code { font-family: var(--font-mono); font-size: 0.875em; background: color-mix(in oklab, var(--foreground) 6%, transparent); border-radius: 4px; padding: 0.1em 0.3em; }
+  .prose-answer pre { overflow-x: auto; border-radius: var(--radius-md); background: color-mix(in oklab, var(--foreground) 5%, transparent); padding: 0.75rem 1rem; font-size: 0.8125rem; line-height: 1.6; }
+  .prose-answer pre code { background: none; padding: 0; }
+  .prose-answer table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.875rem; }
+  .prose-answer th, .prose-answer td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; }
+  .prose-answer th { background: color-mix(in oklab, var(--foreground) 4%, transparent); font-weight: 600; }
+  .prose-answer .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 0.25rem; }
+  .citation {
+    display: inline-flex; align-items: center; margin-inline: 1px; padding: 0 0.3em; border-radius: 4px; vertical-align: 1px;
+    font: 500 0.75rem/1.35 var(--font-mono); color: var(--primary); background: color-mix(in oklab, var(--highlight) 14%, transparent);
+  }
+  button.citation { cursor: pointer; }
+  button.citation:hover { background: color-mix(in oklab, var(--highlight) 26%, transparent); }
+  button.citation:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+}
