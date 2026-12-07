@@ -45,7 +45,12 @@ def test_services_share_index_and_keep_it_when_a_reparse_fails(tmp_path):
     assert kept.status == 'indexed' and 'previous version is still in use' in kept.metadata['last_error']
     assert qa.ask(record.id, 'question').sources[0].content == 'test evidence'
     parser.parse = lambda path: parsed
+    docs.update_metadata(record.id, {'title': 'Custom title', 'authors': ['Reader'], 'tags': ['Science']})
+    docs.save_reading_progress(record.id, 1, .5)
     docs.parse(record.id)
+    assert docs.get(record.id).title == 'Custom title'
+    assert docs.get(record.id).metadata['authors'] == ['Reader']
+    assert docs.reading_progress(record.id)['position'] == .5
     assert qa.ask(record.id, 'question').answer == 'answer [1]'
     assert 'last_error' not in docs.get(record.id).metadata
     # A document that never had an index still fails outright.

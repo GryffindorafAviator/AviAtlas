@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from aviatlas.retrieval.models import RetrievalResult
 
@@ -56,6 +56,24 @@ class AnswerResponse(BaseModel):
     sources: list[str] = Field(default_factory=list)
     score: float | None = None
 
+class DocumentMetadataUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    tags: list[str] = Field(default_factory=list, max_length=100)
+
+
+class ReadingProgressInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page_number: int = Field(default=1, ge=1)
+    position: float = Field(default=0, ge=0, le=1)
+
+
+class ReadingProgress(ReadingProgressInput):
+    document_id: UUID
+    updated_at: datetime | None = None
+
+
 class DocumentSummary(BaseModel):
     document_id: UUID
     filename: str
@@ -70,6 +88,8 @@ class DocumentSummary(BaseModel):
     chunks_count: int
     last_error: str | None = None
     collection_ids: list[UUID] = Field(default_factory=list)
+    authors: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     source_format: str = "pdf"
     text_layer: str | None = None
     ocr_page_count: int = 0

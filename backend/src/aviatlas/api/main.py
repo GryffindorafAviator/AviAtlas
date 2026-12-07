@@ -15,7 +15,9 @@ from aviatlas.api.models import (
     CitedSource, ConversationCreate, ConversationDetail, ConversationListResponse, ConversationRename,
     ConversationSummary, MessageOutput, MessageRequest,
 )
-from aviatlas.api.models import ContentBlock, DocumentContent
+from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
+from aviatlas.storage.document_registry import DocumentStatus
+from typing import Literal
 from aviatlas.api.models import (
     AttachCorrection, ChunkOutput, ChunkUpdate, DocumentChunks, LogDetail, LogListResponse, LogSummary,
     OrphanedCorrectionOutput,
@@ -197,6 +199,7 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
         indexed_at=record.indexed_at, page_count=record.metadata.get("page_count"),
         blocks_count=len(record.blocks), chunks_count=len(record.chunks),
         last_error=record.metadata.get("last_error"), collection_ids=collection_ids or [],
+        authors=record.metadata.get("authors") or [], tags=record.metadata.get("tags") or [],
         source_format=record.metadata.get("source_format") or "pdf",
         text_layer=record.metadata.get("text_layer"), ocr_page_count=len(record.metadata.get("ocr_pages") or []),
         needs_reprocess=record.status == "indexed" and record.metadata.get("chunker") != CHUNKER_VERSION,
@@ -206,9 +209,16 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
 
 @app.get("/api/v1/documents", response_model=DocumentListResponse)
 def list_documents(limit: int = Query(default=20, ge=1, le=100),
-                   offset: int = Query(default=0, ge=0), collection_id: UUID | None = Query(default=None), services: Services = Depends(get_services)):
+                   offset: int = Query(default=0, ge=0), collection_id: UUID | None = Query(default=None),
+                   query: str | None = Query(default=None, max_length=500),
+                   status: DocumentStatus | None = Query(default=None),
+                   source_format: Literal["pdf", "docx", "markdown", "text"] | None = Query(default=None),
+                   tag: str | None = Query(default=None, max_length=200),
+                   sort_by: Literal["uploaded_at", "last_updated_at", "title"] = "uploaded_at",
+                   order: Literal["asc", "desc"] = "desc", services: Services = Depends(get_services)):
     ids = collection_service(services).document_ids(collection_id) if collection_id is not None else None
-    records, total = services.documents.list(limit, offset, document_ids=ids)
+    records, total = services.documents.list(limit, offset, document_ids=ids, query=query, status=status,
+                                              source_format=source_format, tag=tag, sort_by=sort_by, order=order)
     return DocumentListResponse(items=[summarize(record, services.collections.collection_ids(record.id) if services.collections else [],
                                                  pending_corrections(services, record.id)) for record in records],
                                 total=total, limit=limit, offset=offset)
@@ -217,6 +227,25 @@ def list_documents(limit: int = Query(default=20, ge=1, le=100),
 def document_detail(document_id: UUID, services: Services = Depends(get_services)):
     return summarize(services.documents.get(document_id), services.collections.collection_ids(document_id) if services.collections else [],
                      pending_corrections(services, document_id))
+
+@app.patch("/api/v1/documents/{document_id}", response_model=DocumentSummary)
+def update_document_metadata(document_id: UUID, request: DocumentMetadataUpdate,
+                             services: Services = Depends(get_services)):
+    services.documents.update_metadata(document_id, request.model_dump(exclude_unset=True))
+    return document_detail(document_id, services)
+
+
+@app.get("/api/v1/documents/{document_id}/progress", response_model=ReadingProgress)
+def reading_progress(document_id: UUID, services: Services = Depends(get_services)):
+    return {"document_id": document_id, **services.documents.reading_progress(document_id)}
+
+
+@app.put("/api/v1/documents/{document_id}/progress", response_model=ReadingProgress)
+def save_reading_progress(document_id: UUID, request: ReadingProgressInput,
+                          services: Services = Depends(get_services)):
+    return {"document_id": document_id, **services.documents.save_reading_progress(
+        document_id, request.page_number, request.position)}
+
 
 @app.post("/api/v1/documents/{document_id}/process", response_model=ProcessingResponse, status_code=202)
 def process_document(document_id: UUID, background_tasks: BackgroundTasks,

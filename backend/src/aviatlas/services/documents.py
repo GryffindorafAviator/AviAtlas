@@ -68,11 +68,65 @@ class DocumentService:
             raise DocumentNotFound("Document not found.")
         return record
 
-    def list(self, limit: int = 20, offset: int = 0, document_ids: set[UUID] | None = None):
-        records = sorted(self.repository.all_records(), key=lambda r: r.uploaded_at, reverse=True)
+    def list(self, limit: int = 20, offset: int = 0, document_ids: set[UUID] | None = None,
+             *, query: str | None = None, status: str | None = None,
+             source_format: str | None = None, tag: str | None = None,
+             sort_by: str = "uploaded_at", order: str = "desc"):
+        records = self.repository.all_records()
         if document_ids is not None:
             records = [r for r in records if r.id in document_ids]
+        if query and query.strip():
+            needle = query.strip().casefold()
+            records = [r for r in records if needle in " ".join([
+                r.filename, r.title or "", *r.metadata.get("authors", []),
+                *r.metadata.get("tags", [])]).casefold()]
+        if status:
+            records = [r for r in records if r.status == status]
+        if source_format:
+            records = [r for r in records if (r.metadata.get("source_format") or "pdf") == source_format]
+        if tag:
+            records = [r for r in records if tag.casefold() in [t.casefold() for t in r.metadata.get("tags", [])]]
+        if sort_by not in {"uploaded_at", "last_updated_at", "title"} or order not in {"asc", "desc"}:
+            raise InvalidInput("Invalid document sort order.")
+        # Stable tie-breaking keeps pagination deterministic.
+        records.sort(key=lambda r: str(r.id))
+        records.sort(key=lambda r: (r.title or r.filename).casefold() if sort_by == "title"
+                     else getattr(r, sort_by), reverse=order == "desc")
         return records[offset:offset + limit], len(records)
+
+    def update_metadata(self, document_id: UUID, values: dict) -> DocumentRecord:
+        with self._lock_for(document_id):
+            record = self.get(document_id)
+            if not values:
+                raise InvalidInput("Send at least one metadata field.")
+            cleaned = {}
+            for name in ("authors", "tags"):
+                if name in values:
+                    if any(not item.strip() or len(item.strip()) > 200 for item in values[name]):
+                        raise InvalidInput(f"{name} must contain nonempty strings of at most 200 characters.")
+                    cleaned[name] = list(dict.fromkeys(item.strip() for item in values[name]))
+                    cleaned[f"user_{name}"] = cleaned[name]
+            if "title" in values:
+                record.title = values["title"]
+                cleaned["user_title"] = values["title"]
+            record.update_metadata(**cleaned)
+            self.repository.save(record)
+            return record
+
+    def reading_progress(self, document_id: UUID) -> dict:
+        return self.get(document_id).metadata.get("reading_progress") or {"page_number": 1, "position": 0}
+
+    def save_reading_progress(self, document_id: UUID, page_number: int, position: float) -> dict:
+        with self._lock_for(document_id):
+            record = self.get(document_id)
+            page_count = record.metadata.get("page_count")
+            if page_count and page_number > page_count:
+                raise InvalidInput("Reading page exceeds document page count.")
+            progress = {"page_number": page_number, "position": position,
+                        "updated_at": datetime.now(timezone.utc).isoformat()}
+            record.update_metadata(reading_progress=progress)
+            self.repository.save(record)
+            return progress
 
     def enqueue(self, document_id: UUID, retry_only: bool = False) -> DocumentRecord:
         lock = self._lock_for(document_id)
@@ -285,8 +339,11 @@ class DocumentService:
                 self._write_keywords(document_id, included)
                 record.blocks = parsed.blocks
                 record.chunks = chunks
-                record.title = parsed.metadata.title
+                record.title = record.metadata.get("user_title", parsed.metadata.title)
                 metadata = parsed.metadata.model_dump()
+                for field in ("authors", "tags"):
+                    if f"user_{field}" in record.metadata:
+                        metadata[field] = record.metadata[f"user_{field}"]
                 # Formats detected at upload win over parser defaults; a missing field keeps the stored value.
                 metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
                 record.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
