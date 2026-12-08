@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ConfigDict
 
+from aviatlas.parsing.models import DocumentLink
 from aviatlas.retrieval.models import RetrievalResult
 from aviatlas.storage.task_repository import ProcessingTask
 
@@ -99,6 +100,8 @@ class DocumentSummary(BaseModel):
     collection_ids: list[UUID] = Field(default_factory=list)
     authors: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    extraction_strategy: str | None = None
+    extraction_warnings: list[str] = Field(default_factory=list)
     source_format: str = "pdf"
     text_layer: str | None = None
     ocr_page_count: int = 0
@@ -278,6 +281,9 @@ class MessageRequest(BaseModel):
 
 
 class ContentBlock(BaseModel):
+    heading_level: int | None = None
+    source_anchor: str | None = None
+    links: list[DocumentLink] = Field(default_factory=list)
     block_id: UUID
     type: str
     content: str

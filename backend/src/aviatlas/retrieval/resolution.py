@@ -36,5 +36,8 @@ class ScopedRecords:
             retrieval_method=method, scores=scores or {method: hit.score}, ranks=ranks or {method: rank},
             matched_terms=list(matched_terms or hit.matched_terms), provenance=provenance,
             section_title=chunk.section_title, page_range=(min(pages), max(pages)) if pages else None,
+            source_url=self.records[hit.document_id].metadata.get('resolved_url') or self.records[hit.document_id].metadata.get('source_url'),
+            source_anchors=list(dict.fromkeys(self.blocks[bid].source_anchor for bid in chunk.block_ids
+                                             if bid in self.blocks and self.blocks[bid].source_anchor)),
             block_ids=list(chunk.block_ids),
         )

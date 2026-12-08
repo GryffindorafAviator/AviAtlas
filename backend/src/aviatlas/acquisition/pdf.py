@@ -1,4 +1,4 @@
-"""Streaming PDF downloads with pinned IPs, verified TLS and redirect policy."""
+"""Shared PDF/HTML acquisition with pinned IPs, verified TLS and bounded downloads."""
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +17,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 import certifi
 
 from aviatlas.acquisition.url_policy import URLTarget, public_address, resolve_public, validate_url
+from aviatlas.parsing.formats import UnsupportedFormat
+from aviatlas.parsing.html_parser import HTML_MAX_BYTES, extract_html
 from aviatlas.services.errors import (
     AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, InvalidInput, ResourceTooLarge,
 )
@@ -43,6 +45,8 @@ class AcquiredPDF:
     resolved_url: str
     sha256: str
     acquired_at: datetime
+    source_format: str = "pdf"
+    content_type: str = "application/pdf"
 
 
 class PinnedHTTPTransport:
@@ -79,7 +83,7 @@ class PinnedHTTPTransport:
                 sock.do_handshake()
             connection.sock = sock
             connection.request('GET', target.path, headers={
-                'Accept': 'application/pdf, application/octet-stream;q=0.8',
+                'Accept': 'application/pdf, text/html;q=0.9, application/xhtml+xml;q=0.9, application/octet-stream;q=0.8',
                 'Accept-Encoding': 'identity', 'User-Agent': 'AviAtlas/0.1', 'Connection': 'close',
             })
             response = connection.getresponse()
@@ -100,6 +104,7 @@ class PinnedHTTPTransport:
 
 
 class PublicPDFDownloader:
+    allowed_formats = frozenset({"pdf"})
     def __init__(self, policy: DownloadPolicy | None = None, *, resolver=resolve_public,
                  transport=None, clock=time.monotonic):
         self.policy = policy or DownloadPolicy()
@@ -165,10 +170,16 @@ class PublicPDFDownloader:
                     target = redirected
                     continue
                 if response.status != 200:
-                    raise AcquisitionFailed(f'Remote resource returned HTTP {response.status}. Only publicly accessible PDFs are supported.')
-                mime = (response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower()
-                if mime not in {'', 'application/pdf', 'application/octet-stream', 'binary/octet-stream'}:
-                    raise InvalidInput('The URL must return a PDF, not an article or login page.')
+                    raise AcquisitionFailed(f'Remote resource returned HTTP {response.status}. Only publicly accessible resources are supported.')
+                content_type = response.getheader('Content-Type') or ''
+                mime = content_type.split(';', 1)[0].strip().lower()
+                html_types = {'text/html', 'application/xhtml+xml'}
+                allowed_mime = {'', 'application/pdf', 'application/octet-stream', 'binary/octet-stream'}
+                if 'html' in self.allowed_formats:
+                    allowed_mime |= html_types
+                if mime not in allowed_mime:
+                    raise InvalidInput('The URL does not return a supported resource type.')
+                limit = min(self.policy.max_bytes, HTML_MAX_BYTES) if mime in html_types else self.policy.max_bytes
                 if (response.getheader('Content-Encoding') or 'identity').strip().lower() != 'identity':
                     raise InvalidInput('Compressed HTTP responses are not supported for resource imports.')
                 transfer = (response.getheader('Transfer-Encoding') or '').strip().lower()
@@ -180,27 +191,53 @@ class PublicPDFDownloader:
                     if not re.fullmatch(r'[0-9]{1,20}', length_header.strip()):
                         raise AcquisitionFailed('The remote response has an invalid content length.')
                     length = int(length_header)
-                    if length > self.policy.max_bytes:
-                        raise ResourceTooLarge('The remote PDF exceeds the download size limit.')
+                    if length > limit:
+                        raise ResourceTooLarge('The remote resource exceeds the download size limit.')
                 digest, size = hashlib.sha256(), 0
                 while True:
                     self._remaining(deadline)
-                    block = response.read1(min(64 * 1024, self.policy.max_bytes - size + 1))
+                    block = response.read1(min(64 * 1024, limit - size + 1))
                     if not block:
                         break
+                    first_block = size == 0
                     size += len(block)
-                    if size > self.policy.max_bytes:
-                        raise ResourceTooLarge('The remote PDF exceeds the download size limit.')
+                    if first_block and 'html' in self.allowed_formats and mime not in html_types | {'application/pdf'}:
+                        prefix = block[:1024]
+                        if b'%PDF-' not in prefix and re.search(br'<(?:!doctype\s+html|html)\b', prefix, re.I):
+                            limit = min(limit, HTML_MAX_BYTES)
+                            if length is not None and length > limit:
+                                raise ResourceTooLarge('HTML exceeds the 2 MiB extraction limit.')
+                    if size > limit:
+                        raise ResourceTooLarge('The remote resource exceeds the download size limit.')
                     stream.write(block)
                     digest.update(block)
                 self._remaining(deadline)
                 if length is not None and size != length:
-                    raise AcquisitionFailed('The remote PDF download was incomplete.')
+                    raise AcquisitionFailed('The remote resource download was incomplete.')
                 stream.seek(0)
-                if b'%PDF-' not in stream.read(1024):
-                    raise InvalidInput('The remote resource is not a PDF file.')
+                prefix = stream.read(1024)
+                source_format = 'pdf'
+                if mime not in html_types and b'%PDF-' in prefix:
+                    pass
+                elif 'html' in self.allowed_formats and (mime in html_types or (
+                        mime != 'application/pdf' and re.search(br'<(?:!doctype\s+html|html)\b', prefix, re.I))):
+                    if size > HTML_MAX_BYTES:
+                        raise ResourceTooLarge('HTML exceeds the 2 MiB extraction limit.')
+                    stream.seek(0)
+                    try:
+                        extract_html(stream.read(HTML_MAX_BYTES + 1), base_url=target.url, content_type=content_type)
+                    except UnsupportedFormat as exc:
+                        raise InvalidInput(str(exc)) from exc
+                    source_format = 'html'
+                else:
+                    raise InvalidInput('The remote resource is not a supported PDF or HTML article.')
                 stem = PurePosixPath(unquote(urlsplit(target.url).path)).stem
                 stem = re.sub(r'[^\w. -]', '_', stem).strip(' .')[:160] or 'resource'
-                return AcquiredPDF(stream, stem + '.pdf', original.url, target.url,
-                                   digest.hexdigest(), datetime.now(timezone.utc))
+                return AcquiredPDF(stream, stem + '.' + source_format, original.url, target.url,
+                                   digest.hexdigest(), datetime.now(timezone.utc), source_format, content_type)
         raise InvalidInput('Resource redirect limit exceeded.')
+
+
+class PublicResourceDownloader(PublicPDFDownloader):
+    """Share the same network policy and concurrency bound for PDF and HTML."""
+    allowed_formats = frozenset({'pdf', 'html'})

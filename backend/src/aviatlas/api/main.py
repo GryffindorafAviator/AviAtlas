@@ -28,6 +28,7 @@ from aviatlas.api.models import (
 from aviatlas.services.corrections import UNSET
 from aviatlas.chunking.structured_chunker import CHUNKER_VERSION
 from aviatlas.parsing.formats import MEDIA_TYPES
+from aviatlas.parsing.html_parser import safe_link
 from aviatlas.services.models import ScopeRequest, Selection
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, CollectionNotFound, ConversationBusy, ConversationNotFound, DuplicateDocument,
@@ -220,6 +221,8 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
         document_id=record.id, filename=record.filename, title=record.title,
         processing_version=record.processing_version, generation_id=record.generation_id,
         task_id=record.metadata.get("processing_task_id"),
+        extraction_strategy=record.metadata.get("extraction_strategy"),
+        extraction_warnings=record.metadata.get("extraction_warnings") or [],
         source_url=record.metadata.get("source_url"), resolved_url=record.metadata.get("resolved_url"),
         acquired_at=record.metadata.get("acquired_at"), sha256=record.metadata.get("sha256"),
         status=record.status, uploaded_at=record.uploaded_at,
@@ -240,7 +243,7 @@ def list_documents(limit: int = Query(default=20, ge=1, le=100),
                    offset: int = Query(default=0, ge=0), collection_id: UUID | None = Query(default=None),
                    query: str | None = Query(default=None, max_length=500),
                    status: DocumentStatus | None = Query(default=None),
-                   source_format: Literal["pdf", "docx", "markdown", "text"] | None = Query(default=None),
+                   source_format: Literal["pdf", "docx", "markdown", "text", "html"] | None = Query(default=None),
                    tag: str | None = Query(default=None, max_length=200),
                    sort_by: Literal["uploaded_at", "last_updated_at", "title"] = "uploaded_at",
                    order: Literal["asc", "desc"] = "desc", services: Services = Depends(get_services)):
@@ -313,6 +316,9 @@ def document_content(document_id: UUID, services: Services = Depends(get_service
     record = services.documents.get(document_id)
     return DocumentContent(document_id=record.id, source_format=record.metadata.get("source_format") or "pdf", blocks=[
         ContentBlock(block_id=b.id, type=b.type.value, content=b.content,
+                     heading_level=b.heading_level, source_anchor=b.source_anchor,
+                     links=[{'text': link.text, 'url': url} for link in b.links
+                            if (url := safe_link(link.url, record.metadata.get('resolved_url') or record.metadata.get('source_url')))],
                      page_number=b.provenance[0].page_number if b.provenance else None) for b in record.blocks])
 
 
@@ -504,7 +510,7 @@ def import_resource(request: ResourceImportRequest, background_tasks: Background
                     services: Services = Depends(get_services)):
     if services.resources is None:
         raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
-    record = services.resources.import_pdf(request.url, request.collection_id)
+    record = services.resources.import_resource(request.url, request.collection_id)
     schedule_processing(background_tasks, services, record.id)
     return ProcessingResponse(document_id=record.id, status=record.status,
                               task_id=record.metadata.get("processing_task_id"))

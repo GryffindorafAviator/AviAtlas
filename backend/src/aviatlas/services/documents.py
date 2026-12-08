@@ -290,7 +290,11 @@ class DocumentService:
             logger.exception("Document upload failed: %s", record.id)
             raise DocumentProcessingFailed("Failed to save file. Check server logs and retry.") from exc
         try:
-            check_content(file_path, fmt)
+            if fmt == 'html':
+                from aviatlas.parsing.html_parser import HTMLDocumentParser
+                HTMLDocumentParser().parse(file_path, content_type=record.metadata.get('http_content_type') or '')
+            else:
+                check_content(file_path, fmt)
         except UnsupportedFormat as exc:
             file_path.unlink(missing_ok=True)
             self.repository.delete(record.id)
@@ -336,7 +340,10 @@ class DocumentService:
         try:
             if not previous:
                 self._delete_indexes(document_id)
-            parsed = self.parser_factory().parse(record.filepath)
+            parser = self.parser_factory()
+            parse_with_metadata = getattr(parser, "parse_with_metadata", None)
+            parsed = (parse_with_metadata(record.filepath, record.metadata) if parse_with_metadata
+                      else parser.parse(record.filepath))
             chunks = self.chunker.chunk(parsed.blocks, document_id=document_id, knowledge_base_id=None)
             if not chunks:
                 raise ValueError("No searchable text was extracted from the document.")

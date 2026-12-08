@@ -1,8 +1,8 @@
-# Public PDF resource acquisition
+# Public PDF and HTML resource acquisition
 
 ## Scope and API
 
-`POST /api/v1/resources/import` acquires a publicly accessible PDF and queues it
+`POST /api/v1/resources/import` acquires a publicly accessible PDF or HTML article and queues it
 for persistent document processing:
 
 ```json
@@ -24,7 +24,7 @@ HTTP 202 with the existing processing response fields and a durable `task_id`:
 }
 ```
 
-Download and PDF signature validation complete **during the import request**.
+Download and PDF signature / HTML article validation complete **during the import request**.
 Parsing, chunking, embedding and publication then run through the existing task
 system. Poll `/api/v1/tasks/{task_id}` or the document endpoint for progress and
 use the existing task retry API for processing failures. Download failures do not
@@ -34,7 +34,7 @@ Errors use the existing `{"detail": "..."}` contract:
 
 | Status | Meaning |
 |---|---|
-| 400 | Unsafe URL, redirect policy violation, unsupported or non-PDF content |
+| 400 | Unsafe URL, redirect policy violation, unsupported or non-article content |
 | 404 | Requested collection does not exist |
 | 409 | Original/final resource URL or file content already exists |
 | 413 | Declared or streamed body exceeds the size limit |
@@ -48,13 +48,19 @@ Document summaries add `source_url`, `resolved_url`, `acquired_at` and `sha256`.
 The two URLs are canonicalized, with normalized host/default port and no fragment;
 query strings remain part of source identity. Source metadata is persisted with
 the file before queueing and remains intact through parsing and reprocessing.
-The authoritative original PDF remains available through the existing file API.
+The authoritative original resource remains available through the existing file API.
+HTML snapshots are download-only attachments with `application/octet-stream` and
+`nosniff`; the browser reader consumes extracted blocks rather than executing the snapshot.
 
 ## Module boundaries
 
 - `acquisition/url_policy.py`: URL normalization, address policy and bounded DNS.
-- `acquisition/pdf.py`: acquisition result, centralized limits, pinned HTTP/TLS
-  transport, redirect handling, temporary streaming storage and PDF validation.
+- `acquisition/pdf.py`: shared acquisition result, centralized limits, pinned HTTP/TLS
+  transport, redirect handling, temporary streaming storage and format validation.
+  `PublicPDFDownloader` remains PDF-only; `PublicResourceDownloader` accepts PDF and HTML.
+- `parsing/html_parser.py`: bounded, non-rendering article extraction and metadata.
+- `parsing/router.py`: selects HTML extraction without loading Docling, with a
+  metadata-aware path for the HTTP charset and final source URL.
 - `services/resources.py`: source deduplication, collection validation, provenance
   persistence and dispatch into `DocumentService`/`TaskService`.
 - The composition root creates one resource service; no embedded browser, queue
@@ -63,7 +69,8 @@ The authoritative original PDF remains available through the existing file API.
 ## Limits and connection policy
 
 `DownloadPolicy` defaults to 20 MiB, 30 seconds for the complete network download,
-a 10-second socket timeout, 3 redirects and 2 concurrent downloads. DNS resolution
+a 10-second socket timeout, 3 redirects and 2 concurrent downloads. HTML has an
+additional 2 MiB limit. PDF and HTML share the same download/concurrency policy. DNS resolution
 uses at most 4 in-flight native lookups and waits within the remaining request
 budget. A timed-out lookup retains its slot until the native resolver returns,
 so repeated requests cannot grow an unbounded DNS executor queue.
@@ -93,7 +100,7 @@ streamed and declared sizes are checked independently. Unsupported transfer
 encodings, conflicting length/framing headers and incomplete declared bodies are
 rejected. A socket shutdown timer also interrupts slow response headers and body
 reads at the total deadline. PDF magic must appear within the first 1024 bytes;
-full parsing remains the existing parser's responsibility.
+full PDF parsing remains the existing parser's responsibility.
 
 This application-layer policy follows the address validation and redirect concerns
 in the [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
@@ -136,7 +143,7 @@ HTTP 403 and was left restricted; no access-control bypass was attempted.
 The initial Python installation lacked its default CA file; loading certifi fixed
 TLS trust validation without changing the machine's certificate settings.
 
-HTML articles, academic landing-page resolution, authenticated resources,
+Academic landing-page-to-paper resolution, authenticated resources,
 temporary-resource expiration, durable download jobs and download cancellation
 are not implemented by this increment. The application remains single-process.
 Native DNS calls are not forcibly cancelled when their request deadline expires;
@@ -144,3 +151,61 @@ resolver slots bound the outstanding calls while the OS completes them.
 
 Final regression run: `backend/.venv/bin/python -m pytest backend/tests -q` —
 **270 passed**. `git diff --check` also passed.
+
+
+## HTML article extraction
+
+The same import API now detects HTML from `text/html`/`application/xhtml+xml`, or
+an HTML document signature when a generic/missing MIME type is returned. The
+original bytes are retained and hashed, including the original character encoding.
+HTTP charset, BOM and HTML meta charset declarations are supported; undeclared
+non-UTF-8 text can use Windows-1252 with an explicit inference warning. The saved
+HTTP content type is passed back to the parser during every reprocessing run.
+Local `.html`/`.htm` uploads use the same parser.
+
+The extractor selects a substantive `<article>`, then `<main>`/`role=main`, then a
+body fallback. Body fallback is labeled heuristic. It removes scripts, forms,
+known navigation/advertising containers and hidden nodes. It never renders a DOM,
+executes JavaScript or fetches scripts, stylesheets, images, linked pages or XML
+entities. Short/empty documents and recognizable small login gates are rejected
+before library insertion. Minimum substantive body content is 80 characters.
+
+Preserved outputs include headings (levels 1–6), paragraphs, list items, code
+whitespace, table cells/captions, available author metadata and HTTP(S)/relative
+links. Safe `<base href>` values affect link resolution only; they do not change
+source identity or trigger a request. HTTP charset and source URL context are
+reused by the background pipeline. Titles and author edits still survive
+reprocessing through the existing user-override rules.
+
+Reader block responses add `heading_level`, `source_anchor` and `links` (`text`,
+`url`). Anchors prefer the element/section ID, then a preceding heading anchor.
+Retrieval/answer source objects add `source_url` and `source_anchors`, retaining
+existing document/chunk/block identifiers. HTML does not invent PDF page numbers
+or bounding boxes. The retrieval ranking and chunking algorithm are unchanged.
+Document summaries add `extraction_strategy` and `extraction_warnings`.
+
+The parser caps the source at 2 MiB, tree nodes/text fragments at 30,000 and nesting
+at 128. Tables with more than 128 columns, 2,000 rows or 10,000 cells are rejected
+rather than expanded without bound. Row/column spans are flattened with a warning.
+Anchor IDs over 512 characters are omitted with a warning; link URLs are capped
+at 4,096 characters, labels at 512, and link metadata at 128 entries per block.
+Visible link text remains in the body even when navigation metadata is bounded.
+
+Extraction is heuristic, not browser-equivalent. External/computed CSS, JavaScript
+content, complex layout and malformed markup can affect selection or visibility.
+Multi-column table structure, nested lists/tables, publication metadata and
+arbitrary publisher-specific boilerplate may need future extractor improvements.
+HTML reader strings and metadata remain untrusted source content; clients should
+display them as text/code and must not treat them as trusted application markup.
+Native extraction does not bypass authentication or paywalls.
+
+A real HTTPS smoke test against Python's public tutorial at
+`https://docs.python.org/3/tutorial/datastructures.html` downloaded 111,008 bytes
+and produced 149 blocks, 14 headings and 40 code blocks, with title
+`5. Data Structures`. It used temporary storage only, with no library writes or
+model calls. Tests also cover GB18030 text across reprocessing, optional closing
+tags, inline whitespace, source navigation, raw-snapshot response headers,
+reader/search/answer integration, rejection of nonarticles and complexity limits.
+
+Final HTML regression run: `backend/.venv/bin/python -m pytest backend/tests -q` —
+**302 passed**. `git diff --check` passed.

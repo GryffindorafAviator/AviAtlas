@@ -40,7 +40,7 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Public PDF URL acquisition is implemented below; temporary resources,
+- Public PDF and HTML article acquisition are implemented below; temporary resources,
   notes/annotations, MCP/Notion export and production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
@@ -191,3 +191,33 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **270 pass
 The public Mozilla PDF.js demonstration PDF also passed a real HTTPS download
 smoke test with certificate verification enabled. `git diff --check` passed.
 No retrieval/generation quality benchmark was changed or claimed.
+
+
+## Phase 2 increment: HTML article acquisition and extraction
+
+The resource import API now automatically accepts PDF or HTML, sharing the same
+pinned-IP transport, redirect checks and bounded download policy. Original HTML
+bytes and their hash are authoritative snapshots; untrusted snapshots are served
+as download-only attachments. HTML extraction runs without Docling or a browser.
+
+The new parser extracts title/authors, heading levels, paragraphs, lists, code,
+tables and safe source links. It filters known boilerplate and exposes heuristic
+fallbacks/limitations through `extraction_warnings`. HTML is limited to 2 MiB, with
+additional depth, node and table limits. No JavaScript, external assets or linked
+resources are executed/fetched. Empty/script-only pages and recognizable small
+login pages are rejected before creating documents/tasks.
+
+Reader block responses expose heading levels, links and source anchors; search
+and answer sources expose original URLs and anchors while retaining block IDs.
+HTTP encoding/source context survives reprocessing, including user metadata edits.
+Local HTML uploads use the same parser. The existing chunking and ranking strategy
+was preserved, so this increment makes no retrieval quality benchmark claim.
+
+See [Resource acquisition](resource-acquisition.md#html-article-extraction) for the
+API extension, parsing limits, real public-document smoke test and known limits.
+Temporary-resource expiration/isolation remains the next acquisition feature.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **302 passed**.
+`git diff --check` passed. A real HTTPS fetch of Python's public Data Structures
+tutorial produced 149 blocks, 14 headings and 40 code blocks; only temporary files
+were used, with no user-library writes or model calls.
