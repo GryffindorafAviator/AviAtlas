@@ -1,8 +1,9 @@
 """Hybrid retrieval: dense and BM25 recall in parallel, fused by Reciprocal Rank Fusion.
 
 RRF uses only ranks (score = sum of 1 / (k + rank) over strategies), so dense
-cosine similarities and BM25 scores never need to be put on one scale. Every
-run can also return diagnostics for the Retrieval Inspector (System Design §9.8).
+cosine similarities and BM25 scores never need to be put on one scale. An optional
+cross-encoder then reorders the first stage's top candidates (`retrieval/rerank.py`).
+Every run can also return diagnostics for the Retrieval Inspector (System Design §9.8).
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from aviatlas.retrieval.dense import DenseRetriever
 from aviatlas.retrieval.guard import index_guard
 from aviatlas.retrieval.keyword import KeywordRetriever
 from aviatlas.retrieval.models import RetrievalResult, RetrievalScope, ScoredHit
+from aviatlas.retrieval.rerank import RerankUnavailable
 from aviatlas.retrieval.resolution import ScopedRecords
 
 Method = Literal["hybrid", "dense", "bm25"]
@@ -30,6 +32,8 @@ class RetrievalRun:
     bm25: list[RetrievalResult] = field(default_factory=list)
     timings_ms: dict[str, float] = field(default_factory=dict)
     config: dict[str, object] = field(default_factory=dict)
+    # First-stage order the reranker received; empty when no reranking ran.
+    candidates: list[RetrievalResult] = field(default_factory=list)
 
 
 def _ms(start: float) -> float:
@@ -37,18 +41,49 @@ def _ms(start: float) -> float:
 
 
 class HybridRetriever:
-    def __init__(self, dense: DenseRetriever, keyword: KeywordRetriever, *, rrf_k: int = 60, candidate_k: int = 20):
+    def __init__(self, dense: DenseRetriever, keyword: KeywordRetriever, *, rrf_k: int = 60, candidate_k: int = 20,
+                 reranker=None, rerank_k: int = 20):
         self.dense = dense
         self.keyword = keyword
         self.rrf_k = rrf_k
         self.candidate_k = candidate_k
+        self.reranker, self.rerank_k = reranker, rerank_k
 
-    def search(self, query: str, scope: RetrievalScope, top_k: int = 3, method: Method = "hybrid") -> list[RetrievalResult]:
-        return self.run(query, scope, top_k, method).results
+    def search(self, query: str, scope: RetrievalScope, top_k: int = 3, method: Method = "hybrid",
+               rerank: bool | None = None) -> list[RetrievalResult]:
+        return self.run(query, scope, top_k, method, rerank).results
 
-    def run(self, query: str, scope: RetrievalScope, top_k: int = 3, method: Method = "hybrid") -> RetrievalRun:
+    def run(self, query: str, scope: RetrievalScope, top_k: int = 3, method: Method = "hybrid",
+            rerank: bool | None = None) -> RetrievalRun:
+        """`rerank`: None reranks when a reranker is configured; True requires one."""
+        if rerank and self.reranker is None:
+            raise ValueError("Reranking is not configured.")
+        rerank = self.reranker is not None if rerank is None else rerank
         with index_guard.read():
-            return self._run(query, scope, top_k, method)
+            run = self._run(query, scope, max(top_k, self.rerank_k) if rerank else top_k, method)
+        # Outside the index lock: reranking only reads the resolved results, and takes seconds.
+        return self._rerank(run, top_k) if rerank else run
+
+    def _rerank(self, run: RetrievalRun, top_k: int) -> RetrievalRun:
+        start = perf_counter()
+        candidates = run.results
+        try:
+            scores = self.reranker.score(run.query, [r.content for r in candidates])
+        except RerankUnavailable as exc:
+            run.results = candidates[:top_k]
+            run.config = {**run.config, "reranker": self.reranker.model_name, "rerank_skipped": str(exc)}
+            return run
+        order = sorted(range(len(candidates)), key=lambda i: (-scores[i], i))[:top_k]
+        run.candidates = candidates
+        run.results = [candidates[i].model_copy(update={
+            "rank": rank, "score": round(scores[i], 6),
+            "scores": {**candidates[i].scores, "rerank": round(scores[i], 6)},
+            "ranks": {**candidates[i].ranks, run.method: i + 1},
+        }) for rank, i in enumerate(order, 1)]
+        run.timings_ms["rerank"] = _ms(start)
+        run.timings_ms["total"] = round(run.timings_ms["total"] + run.timings_ms["rerank"], 2)
+        run.config = {**run.config, "reranker": self.reranker.model_name, "rerank_k": len(candidates)}
+        return run
 
     def _run(self, query: str, scope: RetrievalScope, top_k: int, method: Method) -> RetrievalRun:
         if method not in METHODS:

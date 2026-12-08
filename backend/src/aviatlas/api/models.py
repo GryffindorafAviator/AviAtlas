@@ -174,6 +174,8 @@ class SearchRequest(ScopeInput):
     query: str = Field(min_length=1, max_length=1000)
     top_k: int = Field(default=10, ge=1, le=50)
     method: Literal["hybrid", "dense", "bm25"] = "hybrid"
+    # Cross-encoder reranking: null uses it when configured; true requires it; false skips it.
+    rerank: bool | None = None
 
 
 class SearchDebugResponse(BaseModel):
@@ -187,6 +189,8 @@ class SearchDebugResponse(BaseModel):
     dense: list[RetrievalResult]
     bm25: list[RetrievalResult]
     results: list[RetrievalResult]
+    # The first-stage order the reranker received; empty when results were not reranked.
+    candidates: list[RetrievalResult] = Field(default_factory=list)
     timings_ms: dict[str, float]
     config: dict[str, str | int | float]
 
@@ -382,6 +386,8 @@ class LogDetail(LogSummary):
     invalid_citations: list[int]
     conversation_id: str | None = None
     message_id: str | None = None
+    # How evidence was selected: estimated tokens, sources kept, candidates dropped and why.
+    context: dict = Field(default_factory=dict)
 
 
 class LogListResponse(BaseModel):

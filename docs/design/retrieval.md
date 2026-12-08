@@ -9,7 +9,8 @@ Implements System Design §9 and §16.3. Status: M2.
 | `services/scope.py` | `ScopeResolver`: request → document ids |
 | `retrieval/dense.py` | `DenseRetriever` |
 | `retrieval/keyword.py`, `retrieval/bm25.py`, `retrieval/tokenizer.py` | `KeywordRetriever`, BM25 scoring, tokenizer |
-| `retrieval/hybrid.py` | `HybridRetriever`: parallel recall, RRF, `RetrievalRun` diagnostics |
+| `retrieval/hybrid.py` | `HybridRetriever`: parallel recall, RRF, optional reranking, `RetrievalRun` diagnostics |
+| `retrieval/rerank.py` | `CrossEncoderReranker` (optional second stage) |
 | `retrieval/resolution.py` | Readiness checks; builds results from document records |
 | `storage/chroma_vector_index.py` | `VectorIndex` on Chroma |
 | `storage/keyword_index.py` | `KeywordIndex` on SQLite (in-memory version for tests) |
@@ -37,6 +38,21 @@ Explicit ids fail instead of skipping: the user named those documents, so silent
 | `top_k` | search 1–50 (default 10); ask 1–10 (default 5) |
 
 No stemming: `tokenizer` and `tokenizers` are distinct terms.
+
+## Reranking
+
+Optional. `RERANKER_MODEL` (e.g. `BAAI/bge-reranker-v2-m3`) enables a cross-encoder that rescores
+the first stage's top `RERANK_CANDIDATES` (default 20, 1–100) and keeps `top_k`. It reads query and
+chunk together up to 512 tokens, so it also sees text past the embedding window. It works after
+any method; `rerank` on search requests: `null` (default) reranks when configured, `true` requires a
+reranker (400 otherwise), `false` skips it. Reranking runs outside the index read lock.
+
+Device: the Apple GPU (`mps`) when available, else CPU; `RERANKER_DEVICE` overrides.
+bge-reranker-v2-m3 (568M parameters, 2.3 GB), 20 library chunks (~770 characters each):
+1.2 s on the GPU, 13.5 s on an M-series CPU. Two models on the GPU from different threads abort
+the process (see below), so `aviatlas/gpu.py`'s `GPU_LOCK` is shared with Docling conversions.
+A rerank waits up to 5 s for another rerank; while a document is being converted it is skipped,
+results keep the first-stage order, and `config.rerank_skipped` says why.
 
 ## Embedding device
 
@@ -77,12 +93,11 @@ Rebuild runs last so it skips documents that recovery marked failed or deletion 
 
 ## Diagnostics
 
-`POST /api/v1/search/debug` returns `RetrievalRun`: `query_terms`, `dense`, `bm25`, `results`, `timings_ms` (scope, dense, bm25, fusion, total), `config` (rrf_k, candidate_k, embedding_model, tokenizer). The frontend's 检索调试 tab displays it.
+`POST /api/v1/search/debug` returns `RetrievalRun`: `query_terms`, `dense`, `bm25`, `results`, `candidates` (first-stage order given to the reranker; empty without reranking), `timings_ms` (scope, dense, bm25, fusion, rerank, total), `config` (rrf_k, candidate_k, embedding_model, tokenizer, reranker, rerank_k). Reranked results add `scores.rerank` and the first-stage rank under `ranks.<method>`. The Retrieval inspector in Settings displays it.
 
 ## Known limits
 
 - Chroma search fans out over one collection per document (ADR 0001).
 - Loading full record JSON dominates latency (≈ 40–160 ms of 60–190 ms on 4 documents). Cache candidate.
 - Chinese queries on English documents get no BM25 hits.
-- RRF and candidate parameters not yet evaluated (M3).
 - Dense retrieval sees only the first 128 tokens of a chunk ([chunking.md](chunking.md#known-limit-embedding-window)).

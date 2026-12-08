@@ -127,7 +127,7 @@ def test_grounded_library_answer_cites_across_documents(lib):
 def test_grounded_answer_without_documents_skips_the_model(lib):
     data = lib.client.post('/api/v1/ask', json={'question': 'Anything?'}).json()
     assert data['sources'] == [] and data['segments'][0]['source_type'] == 'library'
-    assert '没有可检索的文档' in data['answer']
+    assert 'no searchable documents' in data['answer']
     assert not lib.answerer.calls
 
 

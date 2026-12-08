@@ -127,11 +127,13 @@ def search_service(services: Services):
 
 @app.post("/api/v1/search", response_model=SearchResponse)
 def search(request: SearchRequest, services: Services = Depends(get_services)):
-    return asdict(search_service(services).search(request.query, scope_request(request), request.top_k, request.method))
+    return asdict(search_service(services).search(request.query, scope_request(request), request.top_k, request.method,
+                                                       request.rerank))
 
 @app.post("/api/v1/search/debug", response_model=SearchDebugResponse)
 def search_debug(request: SearchRequest, services: Services = Depends(get_services)):
-    run, scope = search_service(services).inspect(request.query, scope_request(request), request.top_k, request.method)
+    run, scope = search_service(services).inspect(request.query, scope_request(request), request.top_k, request.method,
+                                                  request.rerank)
     return {**asdict(run), "document_ids": scope.document_ids, "skipped_document_ids": scope.skipped_document_ids}
 
 def selection_of(body) -> Selection | None:

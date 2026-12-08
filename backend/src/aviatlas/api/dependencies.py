@@ -10,6 +10,7 @@ from aviatlas.retrieval.dense import DenseRetriever
 from aviatlas.retrieval.hybrid import HybridRetriever
 from aviatlas.retrieval.keyword import KeywordRetriever
 from aviatlas.retrieval.embedding import SentenceTransformerEmbedder
+from aviatlas.retrieval.rerank import create_reranker, rerank_candidates
 from aviatlas.services.documents import DocumentService
 from aviatlas.services.tasks import TaskService
 from aviatlas.services.resources import ResourceService
@@ -81,7 +82,8 @@ def _build_services() -> Services:
     vectors = ChromaVectorIndex(repository, data_dir / "chroma")
     embedder = SentenceTransformerEmbedder()
     keywords = SQLiteKeywordIndex(repository)
-    retriever = HybridRetriever(DenseRetriever(repository, embedder, vectors), KeywordRetriever(repository, keywords))
+    retriever = HybridRetriever(DenseRetriever(repository, embedder, vectors), KeywordRetriever(repository, keywords),
+                                reranker=create_reranker(), rerank_k=rerank_candidates())
     collections = CollectionService(SQLiteCollectionRepository(repository))
     resolver = ScopeResolver(repository, collections)
     answerer = AnswerGenerator()

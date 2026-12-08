@@ -18,6 +18,7 @@ from aviatlas.parsing.models import (
     TextSpan,
 )
 from aviatlas.parsing.base import DocumentParser
+from aviatlas.gpu import GPU_LOCK
 
 
 # A page with fewer non-whitespace characters than this has no usable text layer.
@@ -114,7 +115,8 @@ class DoclingParser(DocumentParser):
         return self._converters[layer]
 
     def parse(self, file_path: Path) -> ParsedDocument:
-        with self._lock:
+        # Docling's layout and table models run on the Apple GPU; see aviatlas/gpu.py.
+        with self._lock, GPU_LOCK:
             return self._parse(Path(file_path))
 
     def _parse(self, file_path: Path) -> ParsedDocument:

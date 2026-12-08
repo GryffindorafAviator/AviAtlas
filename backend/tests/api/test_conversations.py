@@ -13,7 +13,7 @@ from aviatlas.answering.generator import AnswerGenerationError
 from aviatlas.api.dependencies import Services, get_services
 from aviatlas.api.main import app
 from aviatlas.chunking.greedy_chunker import GreedyChunker
-from aviatlas.orchestration.turn_graph import _fit
+from aviatlas.answering.context import fit_history
 from aviatlas.parsing.models import Block, BlockType, BoundingBox, DocumentMetadata, ParsedDocument, ProvenanceItem
 from aviatlas.retrieval.dense import DenseRetriever
 from aviatlas.retrieval.embedding import SentenceTransformerEmbedder
@@ -273,6 +273,7 @@ def test_restart_marks_unfinished_answers_failed(lib):
 def test_history_keeps_newest_whole_exchanges_within_budget():
     history = [{'role': r, 'content': c} for r, c in
                [('user', 'a' * 10), ('assistant', 'b' * 10), ('user', 'c' * 10), ('assistant', 'd' * 10)]]
-    assert _fit(history, 100) == history
-    assert _fit(history, 25) == history[2:]   # 'b' would fit but would start on an assistant message
-    assert _fit(history, 5) == []
+    # Ten Latin characters estimate as three tokens.
+    assert fit_history(history, 100) == history
+    assert fit_history(history, 9) == history[2:]   # 'b' would fit but would start on an assistant message
+    assert fit_history(history, 2) == []
