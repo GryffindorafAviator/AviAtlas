@@ -274,3 +274,19 @@ and per-site landing-page scrapers are out of scope.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **344 passed**.
 `git diff --check` passed. Live acquisition check listed in the resource document.
+
+
+## Phase 3: reranking, context selection, diagnostics
+
+- Optional cross-encoder reranking after dense, BM25 or hybrid retrieval (`RERANKER_MODEL`,
+  `RERANK_CANDIDATES`, `RERANKER_DEVICE`); search requests take `rerank`. See
+  [Retrieval](retrieval.md#reranking).
+- Answers and conversation turns select evidence from spare candidates: near-duplicates dropped,
+  6,000-token evidence budget, history by token budget; the Q&A log records the selection. See
+  [Answering](answering.md#context-selection).
+- Search diagnostics add the reranker's input order, rerank scores, timing and configuration.
+- Fixed no-evidence replies are now English.
+
+Defaults: reranking off; hybrid RRF parameters unchanged.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **351 passed**.

@@ -15,6 +15,7 @@ from threading import Event, Lock, Thread
 from uuid import UUID
 
 from aviatlas.answering.segments import join_segments, split_segments
+from aviatlas.answering.context import HISTORY_TOKENS
 from aviatlas.orchestration.turn_graph import Stopped, build_turn_graph
 from aviatlas.services.errors import ConversationBusy, ConversationNotFound, InvalidInput, ServiceError
 from aviatlas.services.models import (
@@ -89,12 +90,14 @@ class Turn:
         def retrieve(query):
             begun = perf_counter()
             try:
-                return retrieve_evidence(service.retriever, service.resolver, self._resolved, query, self._top_k)
+                plan = retrieve_evidence(service.retriever, service.resolver, self._resolved, query, self._top_k)
+                log.context = plan.summary()
+                return plan.sources
             finally:
                 log.timings_ms["retrieval"] = elapsed(begun)
 
         try:
-            graph = build_turn_graph(service.answerer, retrieve, self._cancelled, history_chars=service.history_chars)
+            graph = build_turn_graph(service.answerer, retrieve, self._cancelled, history_tokens=service.history_tokens)
             state = {}
             for kind, chunk in graph.stream(self._state, stream_mode=["custom", "values"]):
                 if kind == "values":
@@ -144,10 +147,10 @@ class Turn:
 class ConversationService:
     def __init__(self, repository: SQLiteConversationRepository, retriever: Retriever,
                  answerer: ConversationalAnswerer, resolver: ScopeResolver, *,
-                 history_turns: int = 6, history_chars: int = 8000, logs=None):
+                 history_turns: int = 6, history_tokens: int = HISTORY_TOKENS, logs=None):
         self.repository, self.retriever, self.answerer, self.resolver = repository, retriever, answerer, resolver
         self.logs = logs
-        self.history_turns, self.history_chars = history_turns, history_chars
+        self.history_turns, self.history_tokens = history_turns, history_tokens
         self._locks: dict[UUID, Lock] = {}
         self._locks_guard = Lock()
 

@@ -7,13 +7,14 @@ the turn without calling the model. Nodes report progress through the custom
 stream: {"event": "retrieval", ...} and {"event": "delta", "text": ...}.
 """
 from __future__ import annotations
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from threading import Event
 from typing import TypedDict
 
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from aviatlas.answering.context import HISTORY_TOKENS, fit_history
 from aviatlas.answering.generator import AnswerConfigurationError, AnswerGenerationError
 from aviatlas.answering.segments import invalid_citations, split_segments
 from aviatlas.retrieval.models import RetrievalResult
@@ -41,7 +42,7 @@ class TurnState(TypedDict, total=False):
 
 
 def build_turn_graph(answerer: ConversationalAnswerer, retrieve: Callable[[str], list[RetrievalResult]],
-                     cancelled: Event, *, history_chars: int = 8000):
+                     cancelled: Event, *, history_tokens: int = HISTORY_TOKENS):
     def condense_question(state: TurnState) -> TurnState:
         question, history = state["question"], state.get("history") or []
         query = question
@@ -69,7 +70,7 @@ def build_turn_graph(answerer: ConversationalAnswerer, retrieve: Callable[[str],
         return {"raw": message, "segments": [AnswerSegment("library", message)], "invalid_citations": []}
 
     def build_context(state: TurnState) -> TurnState:
-        return {"history": _fit(state.get("history") or [], history_chars)}
+        return {"history": fit_history(state.get("history") or [], history_tokens)}
 
     def generate(state: TurnState) -> TurnState:
         if cancelled.is_set():
@@ -114,18 +115,3 @@ def build_turn_graph(answerer: ConversationalAnswerer, retrieve: Callable[[str],
     graph.add_edge("generate", "construct_citations")
     graph.add_edge("construct_citations", END)
     return graph.compile()
-
-
-def _fit(history: Sequence[dict], budget: int) -> list[dict]:
-    """Keep the newest messages whose total length fits the budget, oldest dropped first."""
-    kept, used = [], 0
-    for message in reversed(history):
-        used += len(message["content"])
-        if used > budget:
-            break
-        kept.append(message)
-    kept.reverse()
-    # Start on a user message so the history reads as whole exchanges.
-    while kept and kept[0]["role"] != "user":
-        kept.pop(0)
-    return kept

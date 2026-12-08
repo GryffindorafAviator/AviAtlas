@@ -29,6 +29,7 @@ class QALog:
     error: str | None = None
     model: str | None = None
     timings_ms: dict = field(default_factory=dict)     # retrieval, first_token, generation, total
+    context: dict = field(default_factory=dict)        # evidence selection: tokens, selected, dropped
     conversation_id: str | None = None
     message_id: str | None = None
     log_id: UUID = field(default_factory=uuid4)

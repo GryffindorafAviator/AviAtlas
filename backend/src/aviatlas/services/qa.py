@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 from time import perf_counter
 from uuid import UUID
+from aviatlas.answering.context import ContextPlan, select_evidence
 from aviatlas.answering.generator import AnswerConfigurationError, AnswerGenerationError
 from aviatlas.answering.segments import invalid_citations, join_segments, split_segments
 from aviatlas.retrieval.hybrid import METHODS, RetrievalRun
@@ -22,8 +23,8 @@ from aviatlas.services.scope import ScopeResolver
 logger = logging.getLogger(__name__)
 
 MAX_SELECTION_CHARS = 2000
-NO_EVIDENCE = "文档中没有可用于回答此问题的内容。"
-NO_DOCUMENTS = "当前范围内没有可检索的文档。请先上传并处理文档。"
+NO_EVIDENCE = "The documents in scope contain nothing that answers this question."
+NO_DOCUMENTS = "There are no searchable documents in scope. Upload and process a document first."
 
 
 def elapsed(start: float) -> float:
@@ -75,11 +76,13 @@ def validate_question(question: str, mode: str, selection: Selection | None,
 
 
 def retrieve_evidence(retriever: Retriever, resolver: ScopeResolver, resolved: ResolvedScope,
-              query: str, top_k: int) -> list[RetrievalResult]:
+              query: str, top_k: int) -> ContextPlan:
+    """Retrieve spare candidates, then select up to `top_k` within the evidence budget."""
     if not resolved.document_ids:
-        return []
+        return ContextPlan([])
     try:
-        return retriever.search(query, resolver.retrieval_scope(resolved), top_k)
+        candidates = retriever.search(query, resolver.retrieval_scope(resolved), min(2 * top_k, 20))
+        return select_evidence(candidates, top_k)
     except DocumentNotReady:
         raise
     except Exception as exc:
@@ -105,29 +108,39 @@ class SearchService:
             raise InvalidInput(f"method must be one of: {', '.join(METHODS)}.")
         return query
 
-    def search(self, query: str, scope: ScopeRequest, top_k: int = 10, method: str = "hybrid") -> SearchResult:
+    def _check_rerank(self, rerank: bool | None) -> None:
+        if rerank and getattr(self.retriever, "reranker", None) is None:
+            raise InvalidInput("Reranking is not configured. Set RERANKER_MODEL in backend/.env.")
+
+    def search(self, query: str, scope: ScopeRequest, top_k: int = 10, method: str = "hybrid",
+               rerank: bool | None = None) -> SearchResult:
         query = self._validate(query, top_k, method)
+        self._check_rerank(rerank)
         resolved = self.resolver.resolve(scope)
         temporary = self.resolver.temporary_ids(resolved)
-        run = self._run(resolved, query, top_k, method)
+        run = self._run(resolved, query, top_k, method, rerank)
         self.resolver.ensure_live(temporary)
         return SearchResult(query, run.results if run else [], resolved.document_ids, resolved.skipped_document_ids)
 
     def inspect(self, query: str, scope: ScopeRequest, top_k: int = 10,
-                method: str = "hybrid") -> tuple[RetrievalRun, ResolvedScope]:
+                method: str = "hybrid", rerank: bool | None = None) -> tuple[RetrievalRun, ResolvedScope]:
         """Retrieval with every stage's candidates, scores, and timings (§9.8)."""
         query = self._validate(query, top_k, method)
+        self._check_rerank(rerank)
         resolved = self.resolver.resolve(scope)
         temporary = self.resolver.temporary_ids(resolved)
-        run = self._run(resolved, query, top_k, method) or RetrievalRun(query, method, [])
+        run = self._run(resolved, query, top_k, method, rerank) or RetrievalRun(query, method, [])
         self.resolver.ensure_live(temporary)
         return run, resolved
 
-    def _run(self, resolved: ResolvedScope, query: str, top_k: int, method: str) -> RetrievalRun | None:
+    def _run(self, resolved: ResolvedScope, query: str, top_k: int, method: str,
+             rerank: bool | None = None) -> RetrievalRun | None:
         if not resolved.document_ids:
             return None
         try:
-            return self.retriever.run(query, self.resolver.retrieval_scope(resolved), top_k, method)
+            if rerank is None:  # retrievers without reranking support keep their old signature
+                return self.retriever.run(query, self.resolver.retrieval_scope(resolved), top_k, method)
+            return self.retriever.run(query, self.resolver.retrieval_scope(resolved), top_k, method, rerank)
         except DocumentNotReady:
             raise
         except Exception as exc:
@@ -177,7 +190,8 @@ class QuestionAnsweringService:
                                 checks(segments, {n: s.content for n, s in enumerate(sources, 1)}))
 
         try:
-            sources = retrieve_evidence(self.retriever, self.resolver, resolved, retrieval_query, top_k)
+            plan = retrieve_evidence(self.retriever, self.resolver, resolved, retrieval_query, top_k)
+            sources, log.context = plan.sources, plan.summary()
             log.timings_ms["retrieval"] = elapsed(started)
             log.sources = [source_reference(n, s) for n, s in enumerate(sources, 1)]
             if not sources and mode == "grounded":
