@@ -1,0 +1,193 @@
+# Backend implementation progress
+
+## Phase 0 audit — 2026-12-07
+
+Existing modules provide document upload, multi-format parsing, structured chunking,
+SQLite document snapshots, collection memberships, dense/BM25/hybrid retrieval,
+chunk corrections, grounded answers, streaming conversations, answer logs and basic
+claim verification. Existing lifecycle services support retry, reprocessing,
+interrupted-process recovery and deletion. These capabilities are partial coverage
+of the V1 specification, not a claim of production readiness.
+
+Baseline: `backend/.venv/bin/python -m pytest backend/tests -q` — 161 passed.
+This is a regression baseline, not a retrieval or answering quality benchmark.
+The evaluation datasets still require reproducible quality runs before changing
+retrieval or generation strategies.
+
+## Phase 1 increment
+
+- `PATCH /api/v1/documents/{id}`: partial updates to title, authors and tags.
+  A null title clears the override; empty lists clear authors or tags. Unknown
+  fields, blank names and empty patches are rejected. User edits survive parsing.
+- `GET /api/v1/documents`: adds `query`, `status`, `source_format`, `tag`,
+  `sort_by` (uploaded_at, last_updated_at, title) and `order` (asc, desc).
+  Search covers filename, title, authors and tags, case-insensitively.
+  Filters compose with collection membership; totals are computed before pagination.
+- `GET/PUT /api/v1/documents/{id}/progress`: stores a 1-based page number and
+  normalized position within that page, with a server timestamp. Unread documents
+  default to page 1, position 0, without an update timestamp. Known page counts
+  constrain page selection. A PUT replaces the position; this is single-user state.
+
+The existing document snapshot schema stores these fields without adding tables or
+changing old response fields. Document deletion also removes saved progress.
+Per-document locks serialize these writes with parsing and deletion within the
+current single-process service.
+
+## Remaining work
+
+- Library filters currently load snapshots before filtering. Database-side indexing
+  and queries will be needed for large libraries.
+- Phase 1 now has journaled reprocessing publication and generation identifiers;
+  durable task scheduling is implemented below; chunk-edit publication recovery
+  remains outstanding.
+- Public PDF URL acquisition is implemented below; temporary resources,
+  notes/annotations, MCP/Notion export and production deployment remain outstanding.
+- No external model quality measurements or integration claims were added.
+
+## Phase 1 follow-up: reprocessing rollback
+
+Reprocessing now snapshots the previous document and stored vectors before
+publication. If vector replacement, keyword replacement or document persistence
+raises an exception, the service attempts to restore the previous vectors,
+keyword entries and authoritative snapshot while holding the index write lock.
+A successful rollback leaves the old version searchable and reports the failed
+reprocessing attempt. If rollback also fails, the document is marked failed and
+its indexes are cleaned up instead of serving inconsistent artifacts.
+
+Fault-injection tests cover each publication step and rollback failure. This is
+exception recovery within the existing single-process service, not an atomic
+transaction across Chroma and SQLite: abrupt process termination during a switch
+was addressed by the durable recovery journal described below.
+Rollback temporarily retains the old document's vectors in memory.
+
+
+## Phase 1 follow-up: durable publication recovery
+
+Document summaries now include `processing_version` and `generation_id`. Existing
+snapshots default to version 0 with no generation; each successfully published
+parse increments the version and assigns a UUID. Failed processing preserves the
+previous identifiers when rollback succeeds. This identifies processing outputs,
+not historical original-file revisions, and does not retain every past version.
+
+An additive, idempotent SQLite schema initialization creates
+`document_publications`, with one pending JSON payload per document and cascading
+deletion. Before switching serving indexes, the service commits the full target
+snapshot, model identity, vectors and correction attachments to this journal.
+The entry is removed only after publication completes or handled failure cleanup
+finishes. No embedding provider credentials are stored in the journal.
+
+Startup replays pending publications before repair, interrupted-task recovery and
+vector garbage collection. Replay replaces both indexes, repairs correction
+attachments and persists the target snapshot, then clears the journal. A crash
+at any replay step can be retried. Recovery errors abort service initialization
+and retain the journal so requests cannot use partially recovered state.
+Before a target is journaled, the previous interrupted-processing policy remains
+in effect. After journaling, abrupt termination completes the prepared target on
+restart; ordinary handled exceptions still attempt the previous-version rollback.
+
+Tests use fresh Python processes and `os._exit` after journal commit, vector
+replacement, keyword replacement, document persistence and journal removal.
+They verify generation identity, both indexes, obsolete collection cleanup and
+repeated recovery without re-embedding. Other tests cover recovery retries,
+first-processing recovery, correction links and journal deletion with documents.
+
+Limitations: one API process remains required. Chroma and SQLite do not share a
+transaction; the journal provides restart recovery, not simultaneous cross-store
+commit. The journal temporarily duplicates a document snapshot and its vectors,
+so storage grows with the largest in-flight document. Chunk edits use a separate
+workflow and are not covered by this reprocessing journal. Power-loss/filesystem
+corruption and multi-process coordination are outside these tests.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **176 passed**.
+`git diff --check` passed. No retrieval or generation strategy changed, so no new
+quality benchmark is claimed.
+
+## Phase 1 follow-up: durable processing tasks
+
+The default application composition now attaches a SQLite task repository and a
+single background dispatcher to document processing. No queue server or additional
+runtime dependency is required. Additive schema initialization creates
+`processing_tasks`, an index for due work and a partial unique index allowing one
+queued/running task per document. Enqueue commits the task and queued document
+snapshot in one transaction. Task claiming uses a compare-and-swap transition;
+per-document locks also exclude concurrent processing, deletion and metadata writes.
+
+Task states are `queued`, `running`, `succeeded` and `failed`. Stored fields include
+attempt count, maximum attempts, creation/update/start/finish timestamps, next
+available time, a sanitized failure summary and the target generation UUID.
+The default policy allows **3 total attempts** (the initial attempt plus 2 retries),
+with 2-second and 4-second delays. Missing source files end the task immediately.
+Other processing failures receive bounded retries; a failed reprocess can leave
+its previous indexed version available. A manual retry creates a new task linked
+through `retry_of`, preserving the old task and its attempt budget. Only the latest
+failed task for a document can be manually retried.
+
+Startup first replays prepared publications, then reconciles tasks. An already
+published target generation is marked successful without running a parser or
+embedding provider again. Unfinished attempts are requeued within their existing
+budget; exhausted attempts are marked failed. A transient completion-write error
+can also be reconciled by the running dispatcher after the executor releases its
+document lock. Existing queued documents without task records keep the earlier
+interruption policy and can be retried explicitly.
+
+The FastAPI lifespan initializes/reconciles services before accepting requests,
+starts the dispatcher and stops it on shutdown. Managed processing no longer
+spawns a separate FastAPI background job for each request. Shutdown waits for the
+current native parser/model call to finish; pending work stays durable. Lightweight
+in-memory/test compositions without a task service retain the previous behavior.
+Direct users of `get_services()` outside ASGI must explicitly start/stop the task
+service if they want automatic dispatch.
+
+### API additions
+
+- `GET /api/v1/tasks?document_id=...&status=...&limit=20&offset=0`: filtered,
+  paginated history, including the total before pagination.
+- `GET /api/v1/tasks/{task_id}`: state, attempts, timestamps and failure summary.
+- `POST /api/v1/tasks/{task_id}/retry`: returns a new queued task with HTTP 202.
+  Nonfailed or superseded tasks return 409; unknown tasks return 404.
+- Upload, process and document-retry responses add a nullable `task_id` while
+  preserving their existing fields. Document summaries expose the associated
+  `task_id` for polling. Uploads with `auto_process=false` do not create tasks.
+- Deleting a document cascades to its task history and pending publication. A
+  running document remains protected from deletion by the processing lock.
+
+### Validation and limits
+
+Tests cover atomic enqueue rollback, duplicate claims, exponential delay,
+attempt exhaustion, manual retry history, source removal, old-version availability,
+publication/task reconciliation, transient completion-write failure, worker and
+HTTP lifespan behavior, pagination and error contracts. Fresh child processes
+also exit abruptly while queued, during parsing and after publication; restart
+recovers the task without generating the same published version twice.
+
+This remains a **single API process** design; do not run multiple Uvicorn workers
+against the same data directory. Interrupted parsing restarts from the beginning
+of the pipeline; it does not checkpoint individual parser/model calls. The legacy
+synchronous parse endpoint remains available and does not create background tasks.
+Hard execution timeouts and cancellation of native parsing/model calls, task
+retention policies and multi-process worker coordination remain future work.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **194 passed**.
+`git diff --check` passed. Retrieval/generation strategies were unchanged.
+
+
+## Phase 2 increment: public PDF URL imports
+
+`POST /api/v1/resources/import` downloads and validates a public PDF, preserves
+canonical source/final URLs, acquisition time and SHA-256, optionally assigns a
+collection and queues the existing durable processing pipeline. Document summaries
+expose the provenance fields. Duplicate URLs, redirect aliases and duplicate file
+content are rejected without creating another retained document or task.
+
+The downloader pins validated public IPs, verifies TLS with system trust plus
+certifi, checks every redirect and enforces bounded DNS, connection/read/total
+time, concurrency and byte limits. Invalid content, access-denied responses and
+unsafe network targets do not enter the library. No HTML extraction or temporary
+resource mode is simulated. See [Resource acquisition](resource-acquisition.md)
+for API contracts, limits, consistency boundaries, references and live smoke-test
+results.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **270 passed**.
+The public Mozilla PDF.js demonstration PDF also passed a real HTTPS download
+smoke test with certificate verification enabled. `git diff --check` passed.
+No retrieval/generation quality benchmark was changed or claimed.

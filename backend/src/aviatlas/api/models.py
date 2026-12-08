@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from aviatlas.retrieval.models import RetrievalResult
+from aviatlas.storage.task_repository import ProcessingTask
 
 
 class DocumentUploadResponse(BaseModel):
@@ -15,6 +16,7 @@ class DocumentUploadResponse(BaseModel):
     document_id: UUID
     filename: str
     status: str
+    task_id: UUID | None = None
     message: str
 
 
@@ -56,9 +58,34 @@ class AnswerResponse(BaseModel):
     sources: list[str] = Field(default_factory=list)
     score: float | None = None
 
+class DocumentMetadataUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    tags: list[str] = Field(default_factory=list, max_length=100)
+
+
+class ReadingProgressInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page_number: int = Field(default=1, ge=1)
+    position: float = Field(default=0, ge=0, le=1)
+
+
+class ReadingProgress(ReadingProgressInput):
+    document_id: UUID
+    updated_at: datetime | None = None
+
+
 class DocumentSummary(BaseModel):
     document_id: UUID
+    task_id: UUID | None = None
+    processing_version: int = 0
+    generation_id: UUID | None = None
     filename: str
+    source_url: str | None = None
+    resolved_url: str | None = None
+    acquired_at: datetime | None = None
+    sha256: str | None = None
     title: str | None = None
     status: str
     uploaded_at: datetime
@@ -70,6 +97,8 @@ class DocumentSummary(BaseModel):
     chunks_count: int
     last_error: str | None = None
     collection_ids: list[UUID] = Field(default_factory=list)
+    authors: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     source_format: str = "pdf"
     text_layer: str | None = None
     ocr_page_count: int = 0
@@ -87,6 +116,7 @@ class DocumentListResponse(BaseModel):
     offset: int
 
 class ProcessingResponse(BaseModel):
+    task_id: UUID | None = None
     document_id: UUID
     status: str
     message: str = "Document queued. Poll the document detail endpoint for status."
@@ -335,3 +365,16 @@ class LogListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class ProcessingTaskList(BaseModel):
+    items: list[ProcessingTask]
+    total: int
+    limit: int
+    offset: int
+
+
+class ResourceImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1, max_length=4096)
+    collection_id: UUID | None = None

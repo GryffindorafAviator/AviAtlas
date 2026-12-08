@@ -1,4 +1,5 @@
 """HTTP routes and transport-level validation for AviAtlas."""
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -15,7 +16,11 @@ from aviatlas.api.models import (
     CitedSource, ConversationCreate, ConversationDetail, ConversationListResponse, ConversationRename,
     ConversationSummary, MessageOutput, MessageRequest,
 )
-from aviatlas.api.models import ContentBlock, DocumentContent
+from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
+from aviatlas.storage.document_registry import DocumentStatus
+from aviatlas.storage.task_repository import ProcessingTask, TaskStatus
+from aviatlas.api.models import ProcessingTaskList, ResourceImportRequest
+from typing import Literal
 from aviatlas.api.models import (
     AttachCorrection, ChunkOutput, ChunkUpdate, DocumentChunks, LogDetail, LogListResponse, LogSummary,
     OrphanedCorrectionOutput,
@@ -26,18 +31,38 @@ from aviatlas.parsing.formats import MEDIA_TYPES
 from aviatlas.services.models import ScopeRequest, Selection
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, CollectionNotFound, ConversationBusy, ConversationNotFound, DuplicateDocument,
-    DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
+    AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, ResourceTooLarge,
+    TaskNotFound, DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
     DocumentProcessingFailed, RetrievalUnavailable, GenerationUnavailable, GenerationFailed,
 )
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    provider = application.dependency_overrides.get(get_services, get_services)
+    services = await run_in_threadpool(provider)
+    tasks = services.documents.tasks
+    if tasks is not None:
+        tasks.start()
+    try:
+        yield
+    finally:
+        if tasks is not None:
+            await run_in_threadpool(tasks.stop)
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AviAtlas API",
     description="Backend API for AviAtlas - Intelligent Document Parsing and Retrieval",
     version="0.1.0",
 )
 
 _ERROR_STATUS = {
+    AcquisitionBusy: 429, AcquisitionFailed: 502, AcquisitionTimeout: 504, ResourceTooLarge: 413,
+    TaskNotFound: 404,
     ChunkNotFound: 404, CorrectionNotFound: 404, CollectionNotFound: 404, ConversationNotFound: 404, ConversationBusy: 409, DocumentBusy: 409, DuplicateDocument: 409, InvalidInput: 400, DocumentNotFound: 404, DocumentNotReady: 400,
     DocumentProcessingFailed: 500, RetrievalUnavailable: 503,
     GenerationUnavailable: 503, GenerationFailed: 502,
@@ -65,9 +90,10 @@ def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(.
         collection_service(services).replace_memberships(record.id, [collection_id])
     if auto_process:
         record = services.documents.enqueue(record.id)
-        background_tasks.add_task(services.documents.process_queued, record.id)
+        schedule_processing(background_tasks, services, record.id)
     return DocumentUploadResponse(
         document_id=record.id, filename=record.filename, status=record.status,
+        task_id=record.metadata.get("processing_task_id") if auto_process else None,
         message="File uploaded and queued for processing." if auto_process else "File uploaded successfully.",
     )
 
@@ -192,11 +218,16 @@ def post_message(conversation_id: UUID, request: MessageRequest, services: Servi
 def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
     return DocumentSummary(
         document_id=record.id, filename=record.filename, title=record.title,
+        processing_version=record.processing_version, generation_id=record.generation_id,
+        task_id=record.metadata.get("processing_task_id"),
+        source_url=record.metadata.get("source_url"), resolved_url=record.metadata.get("resolved_url"),
+        acquired_at=record.metadata.get("acquired_at"), sha256=record.metadata.get("sha256"),
         status=record.status, uploaded_at=record.uploaded_at,
         last_updated_at=record.last_updated_at, parsed_at=record.parsed_at,
         indexed_at=record.indexed_at, page_count=record.metadata.get("page_count"),
         blocks_count=len(record.blocks), chunks_count=len(record.chunks),
         last_error=record.metadata.get("last_error"), collection_ids=collection_ids or [],
+        authors=record.metadata.get("authors") or [], tags=record.metadata.get("tags") or [],
         source_format=record.metadata.get("source_format") or "pdf",
         text_layer=record.metadata.get("text_layer"), ocr_page_count=len(record.metadata.get("ocr_pages") or []),
         needs_reprocess=record.status == "indexed" and record.metadata.get("chunker") != CHUNKER_VERSION,
@@ -206,9 +237,16 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
 
 @app.get("/api/v1/documents", response_model=DocumentListResponse)
 def list_documents(limit: int = Query(default=20, ge=1, le=100),
-                   offset: int = Query(default=0, ge=0), collection_id: UUID | None = Query(default=None), services: Services = Depends(get_services)):
+                   offset: int = Query(default=0, ge=0), collection_id: UUID | None = Query(default=None),
+                   query: str | None = Query(default=None, max_length=500),
+                   status: DocumentStatus | None = Query(default=None),
+                   source_format: Literal["pdf", "docx", "markdown", "text"] | None = Query(default=None),
+                   tag: str | None = Query(default=None, max_length=200),
+                   sort_by: Literal["uploaded_at", "last_updated_at", "title"] = "uploaded_at",
+                   order: Literal["asc", "desc"] = "desc", services: Services = Depends(get_services)):
     ids = collection_service(services).document_ids(collection_id) if collection_id is not None else None
-    records, total = services.documents.list(limit, offset, document_ids=ids)
+    records, total = services.documents.list(limit, offset, document_ids=ids, query=query, status=status,
+                                              source_format=source_format, tag=tag, sort_by=sort_by, order=order)
     return DocumentListResponse(items=[summarize(record, services.collections.collection_ids(record.id) if services.collections else [],
                                                  pending_corrections(services, record.id)) for record in records],
                                 total=total, limit=limit, offset=offset)
@@ -218,19 +256,38 @@ def document_detail(document_id: UUID, services: Services = Depends(get_services
     return summarize(services.documents.get(document_id), services.collections.collection_ids(document_id) if services.collections else [],
                      pending_corrections(services, document_id))
 
+@app.patch("/api/v1/documents/{document_id}", response_model=DocumentSummary)
+def update_document_metadata(document_id: UUID, request: DocumentMetadataUpdate,
+                             services: Services = Depends(get_services)):
+    services.documents.update_metadata(document_id, request.model_dump(exclude_unset=True))
+    return document_detail(document_id, services)
+
+
+@app.get("/api/v1/documents/{document_id}/progress", response_model=ReadingProgress)
+def reading_progress(document_id: UUID, services: Services = Depends(get_services)):
+    return {"document_id": document_id, **services.documents.reading_progress(document_id)}
+
+
+@app.put("/api/v1/documents/{document_id}/progress", response_model=ReadingProgress)
+def save_reading_progress(document_id: UUID, request: ReadingProgressInput,
+                          services: Services = Depends(get_services)):
+    return {"document_id": document_id, **services.documents.save_reading_progress(
+        document_id, request.page_number, request.position)}
+
+
 @app.post("/api/v1/documents/{document_id}/process", response_model=ProcessingResponse, status_code=202)
 def process_document(document_id: UUID, background_tasks: BackgroundTasks,
                      services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id)
-    background_tasks.add_task(services.documents.process_queued, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status)
+    schedule_processing(background_tasks, services, document_id)
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
 
 @app.post("/api/v1/documents/{document_id}/retry", response_model=ProcessingResponse, status_code=202)
 def retry_document(document_id: UUID, background_tasks: BackgroundTasks,
                    services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id, retry_only=True)
-    background_tasks.add_task(services.documents.process_queued, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status)
+    schedule_processing(background_tasks, services, document_id)
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
 
 @app.delete("/api/v1/documents/{document_id}", status_code=204)
 def delete_document(document_id: UUID, services: Services = Depends(get_services)):
@@ -405,3 +462,49 @@ def verify_answer(conversation_id: UUID, message_id: UUID, services: Services = 
     if services.verification is None:
         raise HTTPException(status_code=503, detail="Verification is unavailable.")
     return services.verification.verify(conversation_id, message_id)
+
+
+def task_service(services: Services):
+    if services.documents.tasks is None:
+        raise HTTPException(status_code=503, detail="Persistent processing tasks are unavailable.")
+    return services.documents.tasks
+
+
+@app.get("/api/v1/tasks", response_model=ProcessingTaskList)
+def list_tasks(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+               document_id: UUID | None = None, status: TaskStatus | None = None,
+               services: Services = Depends(get_services)):
+    if document_id is not None:
+        services.documents.get(document_id)
+    items, total = task_service(services).repository.list(limit, offset, document_id=document_id, status=status)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@app.get("/api/v1/tasks/{task_id}", response_model=ProcessingTask)
+def get_task(task_id: UUID, services: Services = Depends(get_services)):
+    return task_service(services).get(task_id)
+
+
+@app.post("/api/v1/tasks/{task_id}/retry", response_model=ProcessingTask, status_code=202)
+def retry_task(task_id: UUID, background_tasks: BackgroundTasks, services: Services = Depends(get_services)):
+    task = task_service(services).retry(task_id)
+    schedule_processing(background_tasks, services, task.document_id)
+    return task
+
+
+def schedule_processing(background_tasks: BackgroundTasks, services: Services, document_id: UUID):
+    # Production uses one bounded dispatcher. Lightweight adapters retain the
+    # existing BackgroundTasks behavior without requiring a durable task store.
+    if services.documents.tasks is None:
+        background_tasks.add_task(services.documents.process_queued, document_id)
+
+
+@app.post("/api/v1/resources/import", response_model=ProcessingResponse, status_code=202)
+def import_resource(request: ResourceImportRequest, background_tasks: BackgroundTasks,
+                    services: Services = Depends(get_services)):
+    if services.resources is None:
+        raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
+    record = services.resources.import_pdf(request.url, request.collection_id)
+    schedule_processing(background_tasks, services, record.id)
+    return ProcessingResponse(document_id=record.id, status=record.status,
+                              task_id=record.metadata.get("processing_task_id"))

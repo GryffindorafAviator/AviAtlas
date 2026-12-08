@@ -11,6 +11,9 @@ from aviatlas.retrieval.hybrid import HybridRetriever
 from aviatlas.retrieval.keyword import KeywordRetriever
 from aviatlas.retrieval.embedding import SentenceTransformerEmbedder
 from aviatlas.services.documents import DocumentService
+from aviatlas.services.tasks import TaskService
+from aviatlas.services.resources import ResourceService
+from aviatlas.storage.task_repository import SQLiteTaskRepository
 from aviatlas.services.qa import QuestionAnsweringService, SearchService
 from aviatlas.services.scope import ScopeResolver
 from aviatlas.services.collections import CollectionService
@@ -45,6 +48,8 @@ class Services:
     corrections: CorrectionService | None = None
     logs: SQLiteQALogRepository | None = None
     verification: VerificationService | None = None
+    tasks: TaskService | None = None
+    resources: ResourceService | None = None
 
 _initialization_lock = Lock()
 
@@ -78,8 +83,10 @@ def _build_services() -> Services:
         VerificationService(conversations, SQLiteVerificationRepository(repository), answerer),
     )
 
-    services.documents.repair_records()
+    services.tasks = TaskService(documents, SQLiteTaskRepository(repository))
+    services.resources = ResourceService(documents, collections=collections)
     services.documents.recover_interrupted()
+    services.documents.repair_records()
     services.documents.resume_deletions()
     services.documents.rebuild_keyword_indexes()
     services.conversations.recover_interrupted()
