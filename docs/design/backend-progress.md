@@ -40,8 +40,8 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- URL acquisition, temporary resources, notes/annotations, MCP/Notion export,
-  production deployment remain outstanding.
+- Public PDF URL acquisition is implemented below; temporary resources,
+  notes/annotations, MCP/Notion export and production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -169,3 +169,25 @@ retention policies and multi-process worker coordination remain future work.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **194 passed**.
 `git diff --check` passed. Retrieval/generation strategies were unchanged.
+
+
+## Phase 2 increment: public PDF URL imports
+
+`POST /api/v1/resources/import` downloads and validates a public PDF, preserves
+canonical source/final URLs, acquisition time and SHA-256, optionally assigns a
+collection and queues the existing durable processing pipeline. Document summaries
+expose the provenance fields. Duplicate URLs, redirect aliases and duplicate file
+content are rejected without creating another retained document or task.
+
+The downloader pins validated public IPs, verifies TLS with system trust plus
+certifi, checks every redirect and enforces bounded DNS, connection/read/total
+time, concurrency and byte limits. Invalid content, access-denied responses and
+unsafe network targets do not enter the library. No HTML extraction or temporary
+resource mode is simulated. See [Resource acquisition](resource-acquisition.md)
+for API contracts, limits, consistency boundaries, references and live smoke-test
+results.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **270 passed**.
+The public Mozilla PDF.js demonstration PDF also passed a real HTTPS download
+smoke test with certificate verification enabled. `git diff --check` passed.
+No retrieval/generation quality benchmark was changed or claimed.

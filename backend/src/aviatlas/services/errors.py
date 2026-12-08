@@ -53,3 +53,19 @@ class CorrectionNotFound(ServiceError):
 
 class TaskNotFound(ServiceError):
     pass
+
+
+class AcquisitionFailed(ServiceError):
+    pass
+
+
+class AcquisitionTimeout(ServiceError):
+    pass
+
+
+class ResourceTooLarge(ServiceError):
+    pass
+
+
+class AcquisitionBusy(ServiceError):
+    pass

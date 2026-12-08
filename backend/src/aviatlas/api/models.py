@@ -82,6 +82,10 @@ class DocumentSummary(BaseModel):
     processing_version: int = 0
     generation_id: UUID | None = None
     filename: str
+    source_url: str | None = None
+    resolved_url: str | None = None
+    acquired_at: datetime | None = None
+    sha256: str | None = None
     title: str | None = None
     status: str
     uploaded_at: datetime
@@ -368,3 +372,9 @@ class ProcessingTaskList(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class ResourceImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1, max_length=4096)
+    collection_id: UUID | None = None

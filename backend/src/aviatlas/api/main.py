@@ -19,7 +19,7 @@ from aviatlas.api.models import (
 from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
 from aviatlas.storage.document_registry import DocumentStatus
 from aviatlas.storage.task_repository import ProcessingTask, TaskStatus
-from aviatlas.api.models import ProcessingTaskList
+from aviatlas.api.models import ProcessingTaskList, ResourceImportRequest
 from typing import Literal
 from aviatlas.api.models import (
     AttachCorrection, ChunkOutput, ChunkUpdate, DocumentChunks, LogDetail, LogListResponse, LogSummary,
@@ -31,6 +31,7 @@ from aviatlas.parsing.formats import MEDIA_TYPES
 from aviatlas.services.models import ScopeRequest, Selection
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, CollectionNotFound, ConversationBusy, ConversationNotFound, DuplicateDocument,
+    AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, ResourceTooLarge,
     TaskNotFound, DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
     DocumentProcessingFailed, RetrievalUnavailable, GenerationUnavailable, GenerationFailed,
 )
@@ -60,6 +61,7 @@ app = FastAPI(
 )
 
 _ERROR_STATUS = {
+    AcquisitionBusy: 429, AcquisitionFailed: 502, AcquisitionTimeout: 504, ResourceTooLarge: 413,
     TaskNotFound: 404,
     ChunkNotFound: 404, CorrectionNotFound: 404, CollectionNotFound: 404, ConversationNotFound: 404, ConversationBusy: 409, DocumentBusy: 409, DuplicateDocument: 409, InvalidInput: 400, DocumentNotFound: 404, DocumentNotReady: 400,
     DocumentProcessingFailed: 500, RetrievalUnavailable: 503,
@@ -218,6 +220,8 @@ def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
         document_id=record.id, filename=record.filename, title=record.title,
         processing_version=record.processing_version, generation_id=record.generation_id,
         task_id=record.metadata.get("processing_task_id"),
+        source_url=record.metadata.get("source_url"), resolved_url=record.metadata.get("resolved_url"),
+        acquired_at=record.metadata.get("acquired_at"), sha256=record.metadata.get("sha256"),
         status=record.status, uploaded_at=record.uploaded_at,
         last_updated_at=record.last_updated_at, parsed_at=record.parsed_at,
         indexed_at=record.indexed_at, page_count=record.metadata.get("page_count"),
@@ -493,3 +497,14 @@ def schedule_processing(background_tasks: BackgroundTasks, services: Services, d
     # existing BackgroundTasks behavior without requiring a durable task store.
     if services.documents.tasks is None:
         background_tasks.add_task(services.documents.process_queued, document_id)
+
+
+@app.post("/api/v1/resources/import", response_model=ProcessingResponse, status_code=202)
+def import_resource(request: ResourceImportRequest, background_tasks: BackgroundTasks,
+                    services: Services = Depends(get_services)):
+    if services.resources is None:
+        raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
+    record = services.resources.import_pdf(request.url, request.collection_id)
+    schedule_processing(background_tasks, services, record.id)
+    return ProcessingResponse(document_id=record.id, status=record.status,
+                              task_id=record.metadata.get("processing_task_id"))

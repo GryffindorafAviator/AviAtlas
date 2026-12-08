@@ -272,12 +272,13 @@ class DocumentService:
                 except DocumentProcessingFailed:
                     logger.exception("Could not resume deletion: %s", record.id)
 
-    def upload(self, filename: str | None, stream: BinaryIO) -> DocumentRecord:
+    def upload(self, filename: str | None, stream: BinaryIO, *, source_metadata: dict | None = None) -> DocumentRecord:
         try:
             fmt = source_format(filename)
         except UnsupportedFormat as exc:
             raise InvalidInput(str(exc)) from exc
         record = self.repository.register(filename)
+        record.metadata.update(source_metadata or {})
         record.metadata["source_format"] = fmt
         file_path = self.upload_dir.resolve() / f"{record.id}{Path(filename).suffix.lower()}"
         try:

@@ -12,6 +12,7 @@ from aviatlas.retrieval.keyword import KeywordRetriever
 from aviatlas.retrieval.embedding import SentenceTransformerEmbedder
 from aviatlas.services.documents import DocumentService
 from aviatlas.services.tasks import TaskService
+from aviatlas.services.resources import ResourceService
 from aviatlas.storage.task_repository import SQLiteTaskRepository
 from aviatlas.services.qa import QuestionAnsweringService, SearchService
 from aviatlas.services.scope import ScopeResolver
@@ -48,6 +49,7 @@ class Services:
     logs: SQLiteQALogRepository | None = None
     verification: VerificationService | None = None
     tasks: TaskService | None = None
+    resources: ResourceService | None = None
 
 _initialization_lock = Lock()
 
@@ -82,6 +84,7 @@ def _build_services() -> Services:
     )
 
     services.tasks = TaskService(documents, SQLiteTaskRepository(repository))
+    services.resources = ResourceService(documents, collections=collections)
     services.documents.recover_interrupted()
     services.documents.repair_records()
     services.documents.resume_deletions()
