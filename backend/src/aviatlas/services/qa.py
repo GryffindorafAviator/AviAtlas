@@ -10,7 +10,7 @@ from aviatlas.retrieval.models import RetrievalResult
 from aviatlas.storage.qa_log_repository import QALog, source_reference
 from aviatlas.verification.claims import checks
 from aviatlas.services.errors import (
-    ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady, RetrievalUnavailable,
+    ResourceExpired, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady, RetrievalUnavailable,
     GenerationUnavailable, GenerationFailed,
 )
 from aviatlas.services.models import (
@@ -108,7 +108,9 @@ class SearchService:
     def search(self, query: str, scope: ScopeRequest, top_k: int = 10, method: str = "hybrid") -> SearchResult:
         query = self._validate(query, top_k, method)
         resolved = self.resolver.resolve(scope)
+        temporary = self.resolver.temporary_ids(resolved)
         run = self._run(resolved, query, top_k, method)
+        self.resolver.ensure_live(temporary)
         return SearchResult(query, run.results if run else [], resolved.document_ids, resolved.skipped_document_ids)
 
     def inspect(self, query: str, scope: ScopeRequest, top_k: int = 10,
@@ -116,7 +118,10 @@ class SearchService:
         """Retrieval with every stage's candidates, scores, and timings (§9.8)."""
         query = self._validate(query, top_k, method)
         resolved = self.resolver.resolve(scope)
-        return self._run(resolved, query, top_k, method) or RetrievalRun(query, method, []), resolved
+        temporary = self.resolver.temporary_ids(resolved)
+        run = self._run(resolved, query, top_k, method) or RetrievalRun(query, method, [])
+        self.resolver.ensure_live(temporary)
+        return run, resolved
 
     def _run(self, resolved: ResolvedScope, query: str, top_k: int, method: str) -> RetrievalRun | None:
         if not resolved.document_ids:
@@ -144,6 +149,8 @@ class QuestionAnsweringService:
         record = self.repository.get(document_id)
         if record is None:
             raise DocumentNotFound("Document not found.")
+        if record.is_expired(self.resolver.clock()):
+            raise ResourceExpired("Temporary resource has expired.")
         if not record.chunks:
             raise DocumentNotReady("Document has not been indexed yet. Please parse it first.")
         return self.answer(question, ScopeRequest(document_ids=[document_id]), top_k=top_k)
@@ -152,6 +159,8 @@ class QuestionAnsweringService:
                selection: Selection | None = None, top_k: int = 5) -> AnswerResult:
         query, selection = validate_question(question, mode, selection, top_k)
         resolved = self.resolver.resolve(scope)
+        self.resolver.validate_selection(selection, resolved)
+        temporary = self.resolver.temporary_ids(resolved)
         single = scope.document_ids[0] if scope.document_ids and len(scope.document_ids) == 1 else None
         # The selected passage sharpens retrieval toward the part being read.
         retrieval_query = f"{query}\n{selection.text}" if selection else query
@@ -160,6 +169,7 @@ class QuestionAnsweringService:
         sources: list[RetrievalResult] = []
 
         def result(segments: list[AnswerSegment], invalid: list[int] | None = None) -> AnswerResult:
+            self.resolver.ensure_live(temporary)
             log.answer, log.segments, log.invalid_citations = join_segments(segments), [s.__dict__ for s in segments], invalid or []
             return AnswerResult(single, question, join_segments(segments), sources,
                                 datetime.now(timezone.utc), mode, segments, invalid or [],
@@ -192,4 +202,4 @@ class QuestionAnsweringService:
             raise
         finally:
             log.timings_ms["total"] = elapsed(started)
-            record_log(self.logs, log)
+            record_log(None if temporary else self.logs, log)

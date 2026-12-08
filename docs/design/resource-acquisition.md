@@ -36,9 +36,10 @@ Errors use the existing `{"detail": "..."}` contract:
 |---|---|
 | 400 | Unsafe URL, redirect policy violation, unsupported or non-article content |
 | 404 | Requested collection does not exist |
-| 409 | Original/final resource URL or file content already exists |
+| 409 | Duplicate source/content in the selected mode, busy processing, or conflicting save destination |
+| 410 | Explicitly requested temporary resource has expired and has not yet been purged |
 | 413 | Declared or streamed body exceeds the size limit |
-| 422 | Invalid request schema; unsupported fields such as temporary mode |
+| 422 | Invalid request schema, resource mode, TTL or temporary collection assignment |
 | 429 | Concurrent download limit reached |
 | 502 | DNS, TLS, connection, upstream HTTP or response-framing failure |
 | 503 | Resource service is unavailable in the selected application composition |
@@ -144,7 +145,7 @@ The initial Python installation lacked its default CA file; loading certifi fixe
 TLS trust validation without changing the machine's certificate settings.
 
 Academic landing-page-to-paper resolution, authenticated resources,
-temporary-resource expiration, durable download jobs and download cancellation
+durable download jobs and download cancellation
 are not implemented by this increment. The application remains single-process.
 Native DNS calls are not forcibly cancelled when their request deadline expires;
 resolver slots bound the outstanding calls while the OS completes them.
@@ -209,3 +210,129 @@ reader/search/answer integration, rejection of nonarticles and complexity limits
 
 Final HTML regression run: `backend/.venv/bin/python -m pytest backend/tests -q` —
 **302 passed**. `git diff --check` passed.
+
+
+## Temporary resource mode
+
+URL imports now accept a storage mode. Existing clients remain persistent by
+default; the local upload endpoint remains persistent in this increment.
+
+```json
+{
+  "url": "https://papers.example/article",
+  "mode": "temporary",
+  "ttl_seconds": 3600
+}
+```
+
+PDF and HTML use the same path. Temporary lifetime defaults to one hour and can
+be set from 60 through 86,400 seconds. It starts after download, when the resource
+is persisted, and includes processing time. Retries and restart do not reset the
+original deadline. Persistent imports reject `ttl_seconds`; temporary imports
+reject `collection_id` until saved. Request-schema violations return 422 before
+network access. Processing responses/document summaries expose `resource_mode`
+and an absolute timezone-aware `expires_at` (null for persistent documents).
+
+`DocumentRecord` adds backward-compatible fields: old records load as persistent.
+Temporary snapshots require an explicit timezone-aware expiration. Original files
+are initially stored under `uploads/temporary`; parsed snapshots, corrections,
+keyword entries and vectors retain document-scoped identifiers in the existing
+stores. Temporary data is durable until application cleanup; it is not memory-only.
+
+### Scope isolation and temporary questions
+
+- `/api/v1/documents` and default/collection retrieval scopes exclude temporary
+  resources, including skipped-document IDs. Collection assignment is rejected.
+- `GET /api/v1/resources/temporary?limit=20&offset=0` lists unexpired temporary
+  resources with the existing paginated document-list schema.
+- Explicit `document_ids` can select temporary resources through the existing
+  `/search`, `/search/debug`, `/ask` and single-document question APIs. Explicit
+  mixtures of permanent and temporary documents are allowed; there is no implicit
+  inclusion in library-wide retrieval.
+- Default task listings hide temporary task history. An explicit `document_id`
+  filter or known task ID can inspect its active task before expiration.
+- Temporary one-shot questions do not persist Q&A logs. A scope keeps its temporary
+  marker even if cleanup/promotion happens after resolution, preventing an error
+  path from accidentally persisting the temporary question or selected text.
+- Persistent conversations reject temporary documents. Save to the library before
+  creating durable conversation history or message-based verification. Temporary
+  selected text must identify an explicitly selected live document; a stale or
+  missing selected-document ID is rejected before message/log creation.
+
+This is resource-scope isolation within the existing single-user backend, not a
+new multi-user authorization or tenant isolation system. Raw file and content APIs
+remain accessible by explicit live document ID, subject to the normal expiry check.
+
+### Expiration and cleanup
+
+New explicit reads, processing/retry/save requests and scope resolution refuse a
+retained expired resource with HTTP 410. It disappears from temporary listings
+immediately, before physical deletion. Search/answer completion also rechecks live
+temporary IDs; an answer that finishes after expiration is discarded and not logged.
+After physical deletion, normal missing-document/task errors are 404. Already sent
+bytes and content delivered to an authorized external model cannot be recalled.
+
+The ASGI lifespan starts/stops a maintenance thread with the resource service.
+It scans on startup and every 30 seconds, independently of the processing worker.
+`get_services()` users outside ASGI must start/stop the resource service explicitly
+for periodic cleanup, or call `documents.cleanup_expired()` themselves.
+
+Cleanup uses the existing document lock/deletion workflow and index write guard:
+remove vector/keyword artifacts and the original file, then delete the authoritative
+row. Foreign-key cascades remove task history, pending publication journals,
+corrections and memberships; reading progress/parsed blocks/chunks live in the
+deleted snapshot. No temporary conversation or Q&A answer history is created to
+retain its excerpts. New data stores must participate in this lifecycle if added.
+
+An active parser holds the document lock, so cleanup skips it rather than deleting
+its input midway. Publication checks the deadline, and the worker removes an expired
+result instead of retrying it or serving it. Failed cleanup leaves a nonserving
+`deleting` record and is retried by maintenance/startup. With the application stopped,
+physical data stays on disk until the next startup; access deadlines are not renewed.
+Expired resources are purged **before** prepared publications/tasks are recovered,
+so an old journal cannot resurrect an expired resource. These are application-level
+logical deletions, not a guarantee of erasure from filesystem/database backups or
+external providers.
+
+### Save to library
+
+```http
+POST /api/v1/resources/{document_id}/save
+Content-Type: application/json
+
+{"collection_id": "optional destination collection UUID"}
+```
+
+Send `{}` to save without a collection. Before expiration, this returns the
+persistent document summary with the same ID, original file, chunks and generation;
+no download or embedding rebuild occurs. Mode/expiry removal and optional collection
+membership are committed in one SQLite transaction. The original blob path may
+remain under `uploads/temporary`; mode/expiry metadata, not the directory name,
+controls retention. Do not independently sweep that directory.
+
+Processing in progress returns 409; queued/ready/failed resources can be saved.
+If a persistent resource already has the same original/final URL or content hash,
+return 409 and leave the temporary record unchanged. Duplicate detection is otherwise
+partitioned by mode: a temporary session can inspect an already saved source without
+reusing its permanent record. Expired temporary duplicates do not prevent a new import.
+
+Retrying a completed save with the same destination is idempotent and returns the
+saved record without rewriting timestamps or indexes. A different destination on
+a repeated save returns 409; use existing collection-management APIs to change it.
+An ordinary persistent import cannot be converted by this endpoint. Cleanup rechecks
+mode under the document lock, so a stale cleanup scan cannot delete a promoted blob.
+
+### Temporary-resource validation
+
+Tests cover library/collection/task isolation, explicit scopes, TTL validation,
+PDF/HTML import, source reads after expiration, omitted logs, rejected persistent
+conversations, stale selected text, expiry/deletion during generation, idempotent
+save, duplicate conflicts and atomic collection rollback. Cleanup tests cover
+corrections/progress/tasks/indexes, transient deletion failure, active parsing,
+background maintenance and promotion races. Fresh Python processes verify active
+resource isolation across restart and deletion of an expired pending publication
+before any re-embedding or replay.
+
+Final temporary-resource regression run:
+`backend/.venv/bin/python -m pytest backend/tests -q` — **329 passed**.
+`git diff --check` passed.

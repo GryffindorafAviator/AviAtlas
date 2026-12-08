@@ -165,7 +165,9 @@ class ConversationService:
         return title
 
     def create(self, scope: ScopeRequest, title: str | None = None) -> ConversationRecord:
-        self.resolver.resolve(scope)  # Unknown documents or collections fail now, not on the first question.
+        resolved = self.resolver.resolve(scope)
+        if self.resolver.temporary_ids(resolved):
+            raise InvalidInput('Temporary resources support one-shot questions; save them before creating persistent conversations.')
         return self.repository.create(scope.document_ids, scope.collection_id, self._title(title))
 
     def list(self, limit: int = 100) -> list[ConversationRecord]:
@@ -216,6 +218,9 @@ class ConversationService:
         try:
             scope = ScopeRequest(conversation.document_ids, conversation.collection_id)
             resolved = self.resolver.resolve(scope)
+            self.resolver.validate_selection(selection, resolved)
+            if self.resolver.temporary_ids(resolved):
+                raise InvalidInput('Save temporary resources before using persistent conversations.')
             history = self.history(self.repository.messages(conversation_id))
             user = self.repository.add_message(
                 conversation_id, "user", query, "complete",

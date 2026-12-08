@@ -19,7 +19,7 @@ from aviatlas.api.models import (
 from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
 from aviatlas.storage.document_registry import DocumentStatus
 from aviatlas.storage.task_repository import ProcessingTask, TaskStatus
-from aviatlas.api.models import ProcessingTaskList, ResourceImportRequest
+from aviatlas.api.models import ProcessingTaskList, ResourceImportRequest, ResourceSaveRequest
 from typing import Literal
 from aviatlas.api.models import (
     AttachCorrection, ChunkOutput, ChunkUpdate, DocumentChunks, LogDetail, LogListResponse, LogSummary,
@@ -32,7 +32,7 @@ from aviatlas.parsing.html_parser import safe_link
 from aviatlas.services.models import ScopeRequest, Selection
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, CollectionNotFound, ConversationBusy, ConversationNotFound, DuplicateDocument,
-    AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, ResourceTooLarge,
+    ResourceExpired, AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, ResourceTooLarge,
     TaskNotFound, DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
     DocumentProcessingFailed, RetrievalUnavailable, GenerationUnavailable, GenerationFailed,
 )
@@ -45,11 +45,16 @@ async def lifespan(application: FastAPI):
     provider = application.dependency_overrides.get(get_services, get_services)
     services = await run_in_threadpool(provider)
     tasks = services.documents.tasks
+    resources = services.resources
+    if resources is not None:
+        resources.start()
     if tasks is not None:
         tasks.start()
     try:
         yield
     finally:
+        if resources is not None:
+            await run_in_threadpool(resources.stop)
         if tasks is not None:
             await run_in_threadpool(tasks.stop)
 
@@ -62,6 +67,7 @@ app = FastAPI(
 )
 
 _ERROR_STATUS = {
+    ResourceExpired: 410,
     AcquisitionBusy: 429, AcquisitionFailed: 502, AcquisitionTimeout: 504, ResourceTooLarge: 413,
     TaskNotFound: 404,
     ChunkNotFound: 404, CorrectionNotFound: 404, CollectionNotFound: 404, ConversationNotFound: 404, ConversationBusy: 409, DocumentBusy: 409, DuplicateDocument: 409, InvalidInput: 400, DocumentNotFound: 404, DocumentNotReady: 400,
@@ -219,6 +225,7 @@ def post_message(conversation_id: UUID, request: MessageRequest, services: Servi
 def summarize(record, collection_ids=None, pending: int = 0) -> DocumentSummary:
     return DocumentSummary(
         document_id=record.id, filename=record.filename, title=record.title,
+        resource_mode=record.resource_mode, expires_at=record.expires_at,
         processing_version=record.processing_version, generation_id=record.generation_id,
         task_id=record.metadata.get("processing_task_id"),
         extraction_strategy=record.metadata.get("extraction_strategy"),
@@ -283,14 +290,16 @@ def process_document(document_id: UUID, background_tasks: BackgroundTasks,
                      services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id)
     schedule_processing(background_tasks, services, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"),
+                              resource_mode=record.resource_mode, expires_at=record.expires_at)
 
 @app.post("/api/v1/documents/{document_id}/retry", response_model=ProcessingResponse, status_code=202)
 def retry_document(document_id: UUID, background_tasks: BackgroundTasks,
                    services: Services = Depends(get_services)):
     record = services.documents.enqueue(document_id, retry_only=True)
     schedule_processing(background_tasks, services, document_id)
-    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"))
+    return ProcessingResponse(document_id=document_id, status=record.status, task_id=record.metadata.get("processing_task_id"),
+                              resource_mode=record.resource_mode, expires_at=record.expires_at)
 
 @app.delete("/api/v1/documents/{document_id}", status_code=204)
 def delete_document(document_id: UUID, services: Services = Depends(get_services)):
@@ -357,6 +366,7 @@ def document_collections(document_id: UUID, services: Services = Depends(get_ser
 
 @app.put("/api/v1/documents/{document_id}/collections", response_model=DocumentCollections)
 def update_document_collections(document_id: UUID, request: DocumentCollections, services: Services = Depends(get_services)):
+    services.documents.get(document_id)
     return {"collection_ids": collection_service(services).replace_memberships(document_id, request.collection_ids)}
 
 
@@ -510,7 +520,25 @@ def import_resource(request: ResourceImportRequest, background_tasks: Background
                     services: Services = Depends(get_services)):
     if services.resources is None:
         raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
-    record = services.resources.import_resource(request.url, request.collection_id)
+    record = services.resources.import_resource(request.url, request.collection_id,
+                                                mode=request.mode, ttl_seconds=request.ttl_seconds)
     schedule_processing(background_tasks, services, record.id)
     return ProcessingResponse(document_id=record.id, status=record.status,
+                              resource_mode=record.resource_mode, expires_at=record.expires_at,
                               task_id=record.metadata.get("processing_task_id"))
+
+
+@app.get("/api/v1/resources/temporary", response_model=DocumentListResponse)
+def list_temporary_resources(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+                             services: Services = Depends(get_services)):
+    records, total = services.documents.list(limit, offset, resource_mode='temporary')
+    return DocumentListResponse(items=[summarize(record) for record in records], total=total, limit=limit, offset=offset)
+
+
+@app.post("/api/v1/resources/{document_id}/save", response_model=DocumentSummary)
+def save_temporary_resource(document_id: UUID, request: ResourceSaveRequest,
+                            services: Services = Depends(get_services)):
+    if services.resources is None:
+        raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
+    services.resources.save(document_id, request.collection_id)
+    return document_detail(document_id, services)

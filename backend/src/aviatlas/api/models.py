@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from aviatlas.parsing.models import DocumentLink
 from aviatlas.retrieval.models import RetrievalResult
@@ -78,6 +78,8 @@ class ReadingProgress(ReadingProgressInput):
 
 
 class DocumentSummary(BaseModel):
+    resource_mode: Literal["persistent", "temporary"] = "persistent"
+    expires_at: datetime | None = None
     document_id: UUID
     task_id: UUID | None = None
     processing_version: int = 0
@@ -119,6 +121,8 @@ class DocumentListResponse(BaseModel):
     offset: int
 
 class ProcessingResponse(BaseModel):
+    resource_mode: Literal["persistent", "temporary"] = "persistent"
+    expires_at: datetime | None = None
     task_id: UUID | None = None
     document_id: UUID
     status: str
@@ -381,6 +385,21 @@ class ProcessingTaskList(BaseModel):
 
 
 class ResourceImportRequest(BaseModel):
+    mode: Literal["persistent", "temporary"] = "persistent"
+    ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
     model_config = ConfigDict(extra="forbid")
     url: str = Field(min_length=1, max_length=4096)
+    collection_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_lifecycle(self):
+        if self.mode == 'persistent' and self.ttl_seconds is not None:
+            raise ValueError('Only temporary resources can have an expiration.')
+        if self.mode == 'temporary' and self.collection_id is not None:
+            raise ValueError('Save temporary resources before assigning library collections.')
+        return self
+
+
+class ResourceSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     collection_id: UUID | None = None

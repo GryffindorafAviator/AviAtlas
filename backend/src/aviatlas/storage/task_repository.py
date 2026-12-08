@@ -58,8 +58,11 @@ class SQLiteTaskRepository:
             row = connection.execute('SELECT payload FROM processing_tasks WHERE id=?', (str(task_id),)).fetchone()
         return ProcessingTask.model_validate_json(row[0]) if row else None
 
-    def list(self, limit=20, offset=0, *, document_id=None, status=None):
+    def list(self, limit=20, offset=0, *, document_id=None, status=None, include_temporary=False):
         clauses, values = [], []
+        if document_id is None and not include_temporary:
+            clauses.append("EXISTS (SELECT 1 FROM documents d WHERE d.id=processing_tasks.document_id "
+                           "AND COALESCE(json_extract(d.payload, '$.resource_mode'), 'persistent')='persistent')")
         if document_id is not None:
             clauses.append('document_id=?')
             values.append(str(document_id))

@@ -40,7 +40,7 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Public PDF and HTML article acquisition are implemented below; temporary resources,
+- Public PDF/HTML acquisition and temporary-resource lifecycle are implemented below;
   notes/annotations, MCP/Notion export and production deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
@@ -215,9 +215,42 @@ was preserved, so this increment makes no retrieval quality benchmark claim.
 
 See [Resource acquisition](resource-acquisition.md#html-article-extraction) for the
 API extension, parsing limits, real public-document smoke test and known limits.
-Temporary-resource expiration/isolation remains the next acquisition feature.
+Temporary-resource expiration/isolation is implemented in the following increment.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **302 passed**.
 `git diff --check` passed. A real HTTPS fetch of Python's public Data Structures
 tutorial produced 149 blocks, 14 headings and 40 code blocks; only temporary files
 were used, with no user-library writes or model calls.
+
+
+## Phase 2 increment: isolated temporary resources
+
+URL imports support `mode=temporary` with a default one-hour TTL (60–86,400 seconds).
+Temporary records/files remain durable until expiration cleanup but are absent from
+Library, collection/default retrieval and default task listings. Explicit document
+IDs support search and stateless questions. Temporary Q&A logs and persistent
+conversations are intentionally disabled; saved conversations/verification require
+promotion to the library. Missing/expired selected-document IDs cannot leak into
+persistent history.
+
+Expired retained IDs return 410; physically removed IDs return 404. A separate
+resource-maintenance thread cleans expired files, both indexes and cascading task,
+publication/correction data every 30 seconds. Processing locks, publication checks
+and completion-time validation prevent active processing or model generation from
+serving an expired result. Startup purges expiration before journal/task recovery.
+Transient deletion failure remains nonserving and is retried.
+
+`GET /api/v1/resources/temporary` lists active temporary records.
+`POST /api/v1/resources/{id}/save` promotes before expiry, reusing IDs, generation
+and the blob while atomically updating mode/expiry and optional collection membership.
+Promotion checks existing persistent URL/hash conflicts, and matching retries are
+idempotent. A stale expiry scan cannot remove a promoted resource.
+
+Old snapshots default to persistent. Mode/expiry fields use the existing snapshot
+store; no new database engine, queue system or embedding/retrieval strategy was added.
+See [Resource acquisition](resource-acquisition.md#temporary-resource-mode) for
+contracts, retention boundaries, lifecycle checks and known single-process limits.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **329 passed**.
+Fresh-process tests verify active isolation and expired-journal cleanup. `git diff
+--check` passed. No retrieval/generation benchmark changes are claimed.
