@@ -136,6 +136,11 @@ class RetrievalResult(BaseModel):
     source_anchors: list[str] = Field(default_factory=list)
     source_excerpt: str | None = None
     provenance: List[ProvenanceItem] = Field(default_factory=list)
+    # The document version the result came from, so saved citations can detect reprocessing.
+    generation_id: UUID | None = None
+    # Saved citations only: "current", "relocated" (found again after reprocessing; location
+    # updated), "outdated" (text no longer in the document; location may be wrong), or None (unknown).
+    source_status: str | None = None
 
     @model_validator(mode="before")
     @classmethod

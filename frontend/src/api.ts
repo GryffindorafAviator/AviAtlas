@@ -6,7 +6,9 @@ export const isSupportedFile = (name: string) => /\.(pdf|docx|md|markdown|txt)$/
 export type ContentBlock = { block_id: string; type: string; content: string; page_number: number | null };
 /** Normalized page region, top-left origin, 0..1. */
 export type BBox = { x0: number; y0: number; x1: number; y1: number };
-export type Source = { chunk_id: string; content: string; page_range: [number, number] | null; provenance: { page_number: number; bbox?: BBox | null }[]; document_id?: string | null; document_name?: string | null; score?: number; rank?: number | null; retrieval_method?: string | null; scores?: Record<string, number>; ranks?: Record<string, number>; matched_terms?: string[]; citation?: number; block_ids?: string[]; section_title?: string | null };
+export type Source = { chunk_id: string; content: string; page_range: [number, number] | null; provenance: { page_number: number; bbox?: BBox | null }[]; document_id?: string | null; document_name?: string | null; score?: number; rank?: number | null; retrieval_method?: string | null; scores?: Record<string, number>; ranks?: Record<string, number>; matched_terms?: string[]; citation?: number; block_ids?: string[]; section_title?: string | null;
+  /** Saved citations: whether the document changed since the answer. */
+  source_status?: 'current' | 'relocated' | 'outdated' | null };
 export type RetrievalMethod = 'hybrid' | 'dense' | 'bm25';
 export const methodNames: Record<RetrievalMethod, string> = { hybrid: 'Hybrid', dense: 'Semantic', bm25: 'Keyword' };
 export type DebugResponse = { query: string; method: RetrievalMethod; query_terms: string[]; document_ids: string[]; skipped_document_ids: string[]; dense: Source[]; bm25: Source[]; results: Source[]; timings_ms: Record<string, number>; config: Record<string, string | number> };
@@ -108,21 +110,26 @@ export type LogDetail = LogSummary & { search_query: string | null; scope: Recor
 export const canAsk = (d: Doc) => d.status === 'indexed' || (['queued', 'parsing', 'indexing'].includes(d.status) && d.chunks_count > 0);
 
 export type ClaimCheck = { claim: number; text: string; hints: string[] };
-export type VerificationStatus = 'supported' | 'conflicting' | 'insufficient_evidence' | 'unverified';
+export type VerificationStatus = 'supported' | 'unsupported' | 'conflicting' | 'insufficient_evidence' | 'computed' | 'unverified';
+export type LibraryEvidence = { relation: 'supports' | 'conflicts'; quote: string; document_name: string | null; page_range: [number, number] | null };
 export type VerifiedClaim = {
   index: number; text: string; source_type: string; citations: number[]; hints: string[]; status: VerificationStatus;
   model_verdict: string | null; reason: string | null; notes: string[]; suggested_citations: number[];
   evidence: { citation: number; quote: string; document_name: string | null; page_range: [number, number] | null }[];
+  /** Passages elsewhere in the conversation's documents (cross-check). */
+  library_evidence?: LibraryEvidence[];
 };
 export type VerificationReport = {
   verification_id: string; message_id: string; method: string; model: string | null; created_at: string;
-  claims: VerifiedClaim[]; summary: Record<VerificationStatus, number>; unchecked_segments: number; limitations: string[];
+  claims: VerifiedClaim[]; summary: Partial<Record<VerificationStatus, number>>; unchecked_segments: number; limitations: string[];
+  cross_checked?: boolean;
 };
 /** Readable text for a local check hint such as `number_not_in_source:41.0`. */
 export function hintText(hint: string) {
-  const [kind, detail] = hint.split(':');
+  const cut = hint.indexOf(':'), kind = cut < 0 ? hint : hint.slice(0, cut), detail = cut < 0 ? '' : hint.slice(cut + 1);
   if (kind === 'uncited') return 'This sentence cites no source';
   if (kind === 'unknown_citation') return `Cites a source that does not exist: ${detail.split(',').map(n => `[${n}]`).join(' ')}`;
   if (kind === 'number_not_in_source') return `Not in the cited text: ${detail.split(',').join(', ')}`;
+  if (kind === 'calculation_error') return `The arithmetic does not compute: ${detail}`;
   return hint;
 }

@@ -95,3 +95,45 @@ def test_condense_returns_the_rewritten_query(monkeypatch):
     captured = fake_provider(monkeypatch, SimpleNamespace(output_text='  standalone query \n'))
     assert AnswerGenerator().condense('and that?', [{'role': 'user', 'content': 'x'}]) == 'standalone query'
     assert 'standalone search query' in captured['instructions'] and 'stream' not in captured
+
+
+def test_evidence_names_section_and_web_address_when_known():
+    import json
+    from aviatlas.answering.generator import AnswerGenerator
+    from aviatlas.retrieval.models import RetrievalResult
+    sources = [RetrievalResult(content='Attention weights values.', document_name='paper.pdf', section_title='3.2 Attention',
+                               source_url='https://example.org/paper'),
+               RetrievalResult(content='Plain text.', document_name='notes.md')]
+    _, body = AnswerGenerator._request('What is attention?', sources, 'grounded', None, None)
+    evidence = json.loads(body)['evidence']
+    assert evidence[0] == {'citation': 1, 'document': 'paper.pdf', 'pages': [], 'text': 'Attention weights values.',
+                           'section': '3.2 Attention', 'url': 'https://example.org/paper'}
+    assert set(evidence[1]) == {'citation', 'document', 'pages', 'text'}
+
+
+def test_rate_limits_are_named_instead_of_blaming_configuration(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import pytest
+    from aviatlas.answering.generator import AnswerGenerationError, AnswerGenerator, RATE_LIMITED
+
+    class Limited(Exception):
+        status_code = 429
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.responses = SimpleNamespace(create=self.create)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def create(self, **kwargs):
+            raise Limited('free-models-per-day')
+
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'test-key')
+    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=Client))
+    with pytest.raises(AnswerGenerationError, match='rate limit'):
+        AnswerGenerator().generate('q', [])
+    with pytest.raises(AnswerGenerationError) as stream_error:
+        next(AnswerGenerator().stream('q', []))
+    assert str(stream_error.value) == RATE_LIMITED

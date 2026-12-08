@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from aviatlas.answering.segments import _CITATION
 from aviatlas.chunking.anchors import normalize
+from aviatlas.verification.compute import Computation, check as compute
 
 MIN_CLAIM_CHARS = 8
 MAX_CLAIMS = 20
@@ -26,6 +27,7 @@ class Claim:
     source_type: str
     citations: list[int]
     hints: list[str] = field(default_factory=list)
+    computations: list[Computation] = field(default_factory=list)
 
 
 def _citations(text: str) -> list[int]:
@@ -58,18 +60,26 @@ def numbers(text: str) -> set[str]:
     return found
 
 
+def _plain(value: float) -> str:
+    return f"{value:g}" if value != int(value) else str(int(value))
+
+
 def local_checks(claims: list[Claim], texts: dict[int, str]) -> list[Claim]:
-    """Attach hints: missing citations, unknown citation numbers, numbers absent from the cited text.
-    `texts` maps citation number to source text."""
+    """Attach hints: missing citations, unknown citation numbers, numbers absent from the cited text,
+    and arithmetic that does not compute. `texts` maps citation number to source text."""
     for claim in claims:
+        cited = " ".join(texts[n] for n in claim.citations if n in texts).replace(",", "")
+        claim.computations = compute(claim.text, cited)
+        claim.hints += [f"calculation_error:{c.expression}" for c in claim.computations if not c.correct]
         if not claim.citations:
             claim.hints.append("uncited")
             continue
         unknown = [n for n in claim.citations if n not in texts]
         if unknown:
             claim.hints.append("unknown_citation:" + ",".join(map(str, unknown)))
-        cited = " ".join(texts[n] for n in claim.citations if n in texts).replace(",", "")
-        missing = sorted(n for n in numbers(claim.text) if n not in cited)
+        # A correctly computed result need not appear in the source; its inputs must.
+        derived = {_plain(c.stated) for c in claim.computations if c.correct and c.operands_cited}
+        missing = sorted(n for n in numbers(claim.text) if n not in cited and n not in derived)
         if missing and len(unknown) < len(claim.citations):
             claim.hints.append("number_not_in_source:" + ",".join(missing))
     return claims

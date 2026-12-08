@@ -290,3 +290,19 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **344 pass
 Defaults: reranking off; hybrid RRF parameters unchanged.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **351 passed**.
+
+
+## Phase 4: provenance, calculation, cross-check
+
+- Saved citations record the document generation and are relocated after reprocessing
+  (`source_status`). See [Conversations](conversations.md#saved-citations-after-reprocessing).
+- Arithmetic in answers is computed on every answer (`calculation_error`) and in verification
+  (`computed`, or `conflicting` when wrong). New `unsupported` status for claims the cited text does
+  not establish. See [Verification](verification.md#calculation).
+- Verification cross-checks weak claims against other passages in the conversation's documents
+  (support or conflict, verbatim quotes). See [Verification](verification.md#cross-check-on-by-default-cross_checkfalse-skips-it).
+- Provider rate limits (HTTP 429) are reported as such instead of as a configuration problem.
+- Answer evidence includes section titles and web addresses. The Assistant shows the new statuses,
+  cross-check passages and citation states.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **357 passed**; frontend 63 passed.

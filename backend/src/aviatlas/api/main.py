@@ -19,6 +19,7 @@ from aviatlas.api.models import (
 from aviatlas.api.models import ContentBlock, DocumentContent, DocumentMetadataUpdate, ReadingProgressInput, ReadingProgress
 from aviatlas.storage.document_registry import DocumentStatus
 from aviatlas.storage.task_repository import ProcessingTask, TaskStatus
+from aviatlas.services.provenance import refresh_sources
 from aviatlas.api.models import ProcessingTaskList, PublicationMetadata, ResourceImportRequest, ResourceSaveRequest
 from typing import Literal
 from aviatlas.api.models import (
@@ -153,9 +154,10 @@ def conversation_service(services: Services):
 def conversation_summary(record) -> ConversationSummary:
     return ConversationSummary(**asdict(record))
 
-def message_output(message, verification: dict | None = None) -> MessageOutput:
+def message_output(message, verification: dict | None = None, repository=None) -> MessageOutput:
     payload = message.payload
-    sources = [CitedSource(**source.model_dump(), citation=n) for n, source in message.sources]
+    saved = refresh_sources(message.sources, repository) if repository is not None else message.sources
+    sources = [CitedSource(**source.model_dump(), citation=n) for n, source in saved]
     return MessageOutput(
         message_id=message.message_id, role=message.role, content=message.content, status=message.status,
         created_at=message.created_at, mode=payload.get("mode"), selection=payload.get("selection"),
@@ -179,7 +181,7 @@ def conversation_detail(conversation_id: UUID, services: Services = Depends(get_
     record = conversations.get(conversation_id)
     messages = conversations.messages(conversation_id)
     reports = services.verification.latest([m.message_id for m in messages]) if services.verification else {}
-    return ConversationDetail(**asdict(record), messages=[message_output(m, reports.get(m.message_id)) for m in messages])
+    return ConversationDetail(**asdict(record), messages=[message_output(m, reports.get(m.message_id), services.documents.repository) for m in messages])
 
 @app.patch("/api/v1/conversations/{conversation_id}", response_model=ConversationSummary)
 def rename_conversation(conversation_id: UUID, request: ConversationRename, services: Services = Depends(get_services)):
@@ -486,11 +488,13 @@ def clear_logs(services: Services = Depends(get_services)):
 
 
 @app.post("/api/v1/conversations/{conversation_id}/messages/{message_id}/verification")
-def verify_answer(conversation_id: UUID, message_id: UUID, services: Services = Depends(get_services)):
-    """Check each claim of the answer against the excerpts it cites (one model call)."""
+def verify_answer(conversation_id: UUID, message_id: UUID, cross_check: bool = Query(default=True),
+                  services: Services = Depends(get_services)):
+    """Check each claim against the excerpts it cites, then search the conversation's documents for
+    claims they do not establish (`cross_check`). One or two model calls."""
     if services.verification is None:
         raise HTTPException(status_code=503, detail="Verification is unavailable.")
-    return services.verification.verify(conversation_id, message_id)
+    return services.verification.verify(conversation_id, message_id, cross_check=cross_check)
 
 
 def task_service(services: Services):

@@ -64,6 +64,15 @@ message_sources(message_id FK ON DELETE CASCADE, position, document_id FK→docu
 
 Excerpts are document content, so they follow the document. Answer text is the user's conversation record and stays.
 
+## Saved citations after reprocessing
+
+Sources store the document's `generation_id`. When the conversation is read and the document has a
+newer generation, the stored excerpt is looked up in the current chunks (same text, else a chunk
+containing it) and its chunk id, pages, boxes, blocks and anchors are updated: `source_status`
+`relocated`. Not found: `outdated` (the excerpt is still what the answer used; navigation may be
+wrong). Same generation: `current`; sources saved before versions were recorded: null. Verification
+always uses the stored excerpt.
+
 ## Streaming
 
 `POST /api/v1/conversations/{id}/messages` returns `text/event-stream`:

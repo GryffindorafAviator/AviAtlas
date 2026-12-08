@@ -48,6 +48,8 @@ function SourceItem({ source, index, fallbackName, actions }: { source: Source; 
       </summary>
       <div className="flex flex-col gap-2 px-2.5 pb-2.5">
         {source.section_title && <p className="text-xs text-muted-foreground">§ {source.section_title}</p>}
+        {source.source_status === 'relocated' && <p className="text-xs text-muted-foreground">The document was reprocessed; the location was updated.</p>}
+        {source.source_status === 'outdated' && <p className="text-xs text-warning">The document changed after this answer; this text may no longer be at this location.</p>}
         <p className="max-h-56 overflow-auto text-xs leading-5 whitespace-pre-wrap break-words">{source.content}</p>
         {showScores && <ScoreBadges source={source} />}
         <div className="-ml-2 flex flex-wrap gap-1">
