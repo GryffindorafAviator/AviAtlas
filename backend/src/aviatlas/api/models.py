@@ -77,6 +77,16 @@ class ReadingProgress(ReadingProgressInput):
     updated_at: datetime | None = None
 
 
+class PublicationMetadata(BaseModel):
+    """From the landing page's citation metadata; absent for other sources."""
+    doi: str | None = None
+    arxiv_id: str | None = None
+    published: str | None = None
+    venue: str | None = None
+    landing_url: str | None = None
+    pdf_url: str | None = None
+
+
 class DocumentSummary(BaseModel):
     resource_mode: Literal["persistent", "temporary"] = "persistent"
     expires_at: datetime | None = None
@@ -104,6 +114,10 @@ class DocumentSummary(BaseModel):
     tags: list[str] = Field(default_factory=list)
     extraction_strategy: str | None = None
     extraction_warnings: list[str] = Field(default_factory=list)
+    landing_url: str | None = None
+    publication: PublicationMetadata | None = None
+    # Chunk size settings the document was indexed with (null before they were recorded).
+    chunking: dict | None = None
     source_format: str = "pdf"
     text_layer: str | None = None
     ocr_page_count: int = 0
@@ -388,6 +402,7 @@ class ResourceImportRequest(BaseModel):
     mode: Literal["persistent", "temporary"] = "persistent"
     ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
     model_config = ConfigDict(extra="forbid")
+    # An http(s) URL, a DOI (`doi:10.x/y` or bare `10.x/y`) or an arXiv identifier (`arXiv:2101.00001`).
     url: str = Field(min_length=1, max_length=4096)
     collection_id: UUID | None = None
 

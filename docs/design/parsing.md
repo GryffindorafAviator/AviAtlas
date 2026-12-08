@@ -29,6 +29,14 @@ Engine: Docling's `OcrAutoOptions` (RapidOCR, models bundled with the package, C
 
 Measured: native 11-page paper 16 s; scanned 2 pages 16.5 s.
 
+## Extraction strategy and warnings
+
+`extraction_strategy`: `docling-native`, `docling-ocr-regions`, `docling-ocr-full`, `docling-docx`,
+or the HTML extractor's version. `extraction_warnings` (shown in the document summary) records what
+a reader should know: OCR pages, scanned input, equations kept as text layer, figures without text,
+no text extracted, HTML heuristics, acquisition fallbacks, and text that chunking could not include
+([chunking.md](chunking.md#coverage-check)).
+
 ## Docling output fixes
 
 - Formulas: without formula enrichment Docling leaves `text` empty; the parser uses `orig` (the PDF text layer), e.g. `FFN(x) = max(0, xW1 + b1)W2 + b2`. Before M5 every equation block was empty. LaTeX enrichment is not enabled (extra model, slow on CPU).

@@ -9,6 +9,8 @@ from threading import Lock, RLock
 from uuid import UUID, uuid4
 
 from aviatlas.chunking.anchors import occurrences
+from aviatlas.chunking.coverage import incomplete_blocks
+from aviatlas.chunking.structured_chunker import LEGACY_CHUNKING
 from aviatlas.retrieval.guard import index_guard
 from aviatlas.parsing.formats import UnsupportedFormat, check_content, source_format
 from aviatlas.storage.document_registry import DocumentRecord
@@ -118,6 +120,14 @@ class DocumentService:
             record.update_metadata(**cleaned)
             self.repository.save(record)
             return record
+
+    def needs_reprocess(self, record: DocumentRecord) -> bool:
+        """Indexed with another chunker version or chunking configuration than the current one."""
+        if record.status != "indexed":
+            return False
+        version, config = getattr(self.chunker, "version", None), getattr(self.chunker, "config", None)
+        stored = record.metadata.get("chunking") or LEGACY_CHUNKING.get(record.metadata.get("chunker"))
+        return record.metadata.get("chunker") != version or (config is not None and stored != config)
 
     def reading_progress(self, document_id: UUID) -> dict:
         return self.get(document_id).metadata.get("reading_progress") or {"page_number": 1, "position": 0}
@@ -391,13 +401,24 @@ class DocumentService:
             vectors = self.embedder.encode([c.resolved_text for c in included])
             candidate = record.model_copy(deep=True)
             candidate.blocks, candidate.chunks = parsed.blocks, chunks
-            candidate.title = record.metadata.get("user_title", parsed.metadata.title)
+            # Precedence: the user's edits, then the publisher's citation metadata, then what the parser found.
+            publication = record.metadata.get("publication") or {}
+            candidate.title = record.metadata.get("user_title", publication.get("title") or parsed.metadata.title)
             metadata = parsed.metadata.model_dump()
+            if publication.get("authors"):
+                metadata["authors"] = publication["authors"]
             for field in ("authors", "tags"):
                 if f"user_{field}" in record.metadata:
                     metadata[field] = record.metadata[f"user_{field}"]
             metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
-            candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
+            incomplete = incomplete_blocks(parsed.blocks, chunks)
+            if incomplete:
+                logger.warning("Document %s: %d blocks are not fully covered by chunks", document_id, len(incomplete))
+                metadata["extraction_warnings"] = [*metadata["extraction_warnings"],
+                    f"{len(incomplete)} passages could not be fully included in search chunks; "
+                    "they appear in the reader but parts of them are not searchable."]
+            candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None),
+                                      chunking=getattr(self.chunker, "config", None))
             candidate.parsed_at = datetime.now(timezone.utc)
             candidate.processing_version = record.processing_version + 1
             candidate.generation_id = generation_id or uuid4()

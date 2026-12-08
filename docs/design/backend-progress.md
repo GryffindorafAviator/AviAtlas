@@ -40,8 +40,8 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Public PDF/HTML acquisition and temporary-resource lifecycle are implemented below;
-  notes/annotations, MCP/Notion export and production deployment remain outstanding.
+- Phase 2 is complete (below); notes/annotations, MCP/Notion export and production
+  deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -254,3 +254,23 @@ contracts, retention boundaries, lifecycle checks and known single-process limit
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **329 passed**.
 Fresh-process tests verify active isolation and expired-journal cleanup. `git diff
 --check` passed. No retrieval/generation benchmark changes are claimed.
+
+
+## Phase 2 completion: scholarly references, text URLs, extraction and chunking
+
+- Imports accept DOI and arXiv references; landing-page `citation_*` metadata resolves the public
+  full-text PDF and publication metadata (DOI, date, venue, authors). Inaccessible PDFs fall back to
+  the landing page with a warning. Markdown/text URLs are imported. See
+  [Resource acquisition](resource-acquisition.md#scholarly-references).
+- PDF/DOCX record `extraction_strategy` and warnings (OCR, equations, image-only figures). See
+  [Parsing](parsing.md#extraction-strategy-and-warnings).
+- Chunk size and overlap are configurable and stored per document; changes flag reprocessing.
+  A coverage check reports text that chunking did not include. See [Chunking](chunking.md#configuration).
+- API additions to document summaries: `landing_url`, `publication`, `chunking`. Defaults keep
+  existing chunking unchanged, so no retrieval quality change is claimed.
+
+Not done: OCR quality was not re-measured (routing unchanged since M5); LaTeX equation recovery
+and per-site landing-page scrapers are out of scope.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **344 passed**.
+`git diff --check` passed. Live acquisition check listed in the resource document.

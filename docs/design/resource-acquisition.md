@@ -1,9 +1,10 @@
-# Public PDF and HTML resource acquisition
+# Resource acquisition
 
 ## Scope and API
 
-`POST /api/v1/resources/import` acquires a publicly accessible PDF or HTML article and queues it
-for persistent document processing:
+`POST /api/v1/resources/import` acquires a publicly accessible PDF, HTML article, Markdown or text
+file, or a scholarly paper by DOI/arXiv reference ([below](#scholarly-references)), and queues it
+for document processing:
 
 ```json
 {
@@ -144,7 +145,7 @@ HTTP 403 and was left restricted; no access-control bypass was attempted.
 The initial Python installation lacked its default CA file; loading certifi fixed
 TLS trust validation without changing the machine's certificate settings.
 
-Academic landing-page-to-paper resolution, authenticated resources,
+Authenticated resources,
 durable download jobs and download cancellation
 are not implemented by this increment. The application remains single-process.
 Native DNS calls are not forcibly cancelled when their request deadline expires;
@@ -336,3 +337,42 @@ before any re-embedding or replay.
 Final temporary-resource regression run:
 `backend/.venv/bin/python -m pytest backend/tests -q` — **329 passed**.
 `git diff --check` passed.
+
+
+## Scholarly references
+
+`url` also accepts a DOI (`doi:10.x/y` or bare `10.x/y` → `https://doi.org/…`) or an arXiv
+identifier (`arXiv:1706.03762`). arXiv PDF links are rewritten to the abstract page so the
+import gets metadata. `acquisition/scholarly.py` does the mapping; no third-party API is called.
+
+When the downloaded page is HTML, its Highwire Press `citation_*` meta tags (the tags Google
+Scholar indexes; emitted by arXiv, ACL Anthology, PMC, OpenReview and most publishers) are read:
+
+1. `citation_pdf_url` names the full text → download it as a second, PDF-only request under the
+   same policy (its own 30 s budget; the page's download slot is released first).
+2. PDF unavailable (HTTP error, not a PDF, too large, timeout) → import the landing page itself
+   if it has article text, with a warning that it may be only the abstract. Otherwise 400.
+   Paywalls and logins are reported, never bypassed.
+3. No citation tags → ordinary HTML article import.
+
+Stored: `source_url` (the reference as resolved, e.g. the doi.org URL), `landing_url`,
+`resolved_url` (the PDF) and `publication` (`doi`, `arxiv_id`, `published`, `venue`, `pdf_url`).
+A DOI used for the import is kept when the page omits it. Title and authors from the tags take
+precedence over the parser's; user edits take precedence over both and survive reprocessing.
+Duplicate detection compares all three URLs, so the same paper via DOI, landing page or PDF link
+is one document.
+
+Limits: one publisher redirect chain must fit in 3 redirects and stay on HTTPS; landing pages
+that need JavaScript to show the tags, or that block automated clients, are not resolved.
+
+Live check (2026-12-08, temporary files only, no library writes, no model calls): `arXiv:1706.03762`
+→ 2,215,244-byte PDF with 8 authors; `https://aclanthology.org/N19-1423/` → PDF with DOI and venue;
+`10.48550/arXiv.1810.04805` → doi.org → arXiv → PDF.
+
+## Markdown and text URLs
+
+`text/markdown`, `text/x-markdown` and `text/plain` responses are accepted, as are generic types
+(`application/octet-stream`) for `.md`, `.markdown` and `.txt` paths. Markdown is chosen by type or
+suffix; otherwise plain text. Limit 2 MiB. The body must decode as UTF-8 or GB18030 and contain text,
+checked before a record is created. The existing Markdown/text parsers process it. Raw file URLs
+work (e.g. `raw.githubusercontent.com`); repository *pages* are HTML and go through HTML extraction.

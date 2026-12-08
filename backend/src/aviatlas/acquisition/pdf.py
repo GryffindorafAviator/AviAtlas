@@ -1,4 +1,4 @@
-"""Shared PDF/HTML acquisition with pinned IPs, verified TLS and bounded downloads."""
+"""Shared PDF/HTML/Markdown/text acquisition with pinned IPs, verified TLS and bounded downloads."""
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,11 +17,21 @@ from urllib.parse import unquote, urljoin, urlsplit
 import certifi
 
 from aviatlas.acquisition.url_policy import URLTarget, public_address, resolve_public, validate_url
-from aviatlas.parsing.formats import UnsupportedFormat
+from aviatlas.parsing.formats import UnsupportedFormat, decode_text
 from aviatlas.parsing.html_parser import HTML_MAX_BYTES, extract_html
+from aviatlas.parsing.text_parser import parse_markdown, parse_text
 from aviatlas.services.errors import (
     AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, InvalidInput, ResourceTooLarge,
 )
+
+
+TEXT_MAX_BYTES = 2 * 1024 * 1024
+HTML_TYPES = frozenset({'text/html', 'application/xhtml+xml'})
+MARKDOWN_TYPES = frozenset({'text/markdown', 'text/x-markdown'})
+TEXT_TYPES = MARKDOWN_TYPES | {'text/plain'}
+GENERIC_TYPES = frozenset({'', 'application/octet-stream', 'binary/octet-stream'})
+SUFFIXES = {'pdf': 'pdf', 'html': 'html', 'markdown': 'md', 'text': 'txt'}
+_HTML_SIGNATURE = re.compile(br'<(?:!doctype\s+html|html)\b', re.I)
 
 
 @dataclass(frozen=True)
@@ -83,7 +93,8 @@ class PinnedHTTPTransport:
                 sock.do_handshake()
             connection.sock = sock
             connection.request('GET', target.path, headers={
-                'Accept': 'application/pdf, text/html;q=0.9, application/xhtml+xml;q=0.9, application/octet-stream;q=0.8',
+                'Accept': ('application/pdf, text/html;q=0.9, application/xhtml+xml;q=0.9, text/markdown;q=0.8, '
+                           'text/plain;q=0.8, application/octet-stream;q=0.7'),
                 'Accept-Encoding': 'identity', 'User-Agent': 'AviAtlas/0.1', 'Connection': 'close',
             })
             response = connection.getresponse()
@@ -118,13 +129,16 @@ class PublicPDFDownloader:
         return remaining
 
     @contextmanager
-    def download(self, url: str):
+    def download(self, url: str, *, formats=None, validate_article=True):
+        """Download into a temporary file. `formats` narrows the accepted formats; with
+        `validate_article=False` an HTML page is returned even without article text (landing pages)."""
+        formats = self.allowed_formats if formats is None else self.allowed_formats & frozenset(formats)
         original = validate_url(url)
         if not self._slots.acquire(blocking=False):
             raise AcquisitionBusy('Too many resource downloads. Please retry shortly.')
         try:
             with TemporaryFile(mode='w+b') as stream:
-                acquired = self._download(original, stream)
+                acquired = self._download(original, stream, formats, validate_article)
                 stream.seek(0)
                 yield acquired
         finally:
@@ -147,7 +161,24 @@ class PublicPDFDownloader:
                     break
             yield response
 
-    def _download(self, original, stream):
+    @staticmethod
+    def _identify(stream, mime, target, formats) -> str:
+        """Pick the format from the declared type, then the content signature, then the path suffix."""
+        prefix = stream.read(1024)
+        suffix = PurePosixPath(unquote(urlsplit(target.url).path)).suffix.lower()
+        html = _HTML_SIGNATURE.search(prefix) is not None
+        if 'pdf' in formats and mime not in HTML_TYPES | TEXT_TYPES and b'%PDF-' in prefix:
+            return 'pdf'
+        if 'html' in formats and (mime in HTML_TYPES or (mime in GENERIC_TYPES and html)):
+            return 'html'
+        if mime in TEXT_TYPES or (mime in GENERIC_TYPES and not html and suffix in {'.md', '.markdown', '.txt'}):
+            markdown = mime in MARKDOWN_TYPES or suffix in {'.md', '.markdown'}
+            kind = 'markdown' if markdown else 'text'
+            if kind in formats:
+                return kind
+        raise InvalidInput('The remote resource is not a supported PDF, HTML article, Markdown or text file.')
+
+    def _download(self, original, stream, formats, validate_article):
         deadline = self.clock() + self.policy.total_timeout
         target, seen = original, set()
         for hop in range(self.policy.max_redirects + 1):
@@ -173,13 +204,20 @@ class PublicPDFDownloader:
                     raise AcquisitionFailed(f'Remote resource returned HTTP {response.status}. Only publicly accessible resources are supported.')
                 content_type = response.getheader('Content-Type') or ''
                 mime = content_type.split(';', 1)[0].strip().lower()
-                html_types = {'text/html', 'application/xhtml+xml'}
-                allowed_mime = {'', 'application/pdf', 'application/octet-stream', 'binary/octet-stream'}
-                if 'html' in self.allowed_formats:
-                    allowed_mime |= html_types
+                allowed_mime = set(GENERIC_TYPES)
+                if 'pdf' in formats:
+                    allowed_mime.add('application/pdf')
+                if 'html' in formats:
+                    allowed_mime |= HTML_TYPES
+                if formats & {'markdown', 'text'}:
+                    allowed_mime |= TEXT_TYPES
                 if mime not in allowed_mime:
                     raise InvalidInput('The URL does not return a supported resource type.')
-                limit = min(self.policy.max_bytes, HTML_MAX_BYTES) if mime in html_types else self.policy.max_bytes
+                limit = self.policy.max_bytes
+                if mime in HTML_TYPES:
+                    limit = min(limit, HTML_MAX_BYTES)
+                elif mime in TEXT_TYPES:
+                    limit = min(limit, TEXT_MAX_BYTES)
                 if (response.getheader('Content-Encoding') or 'identity').strip().lower() != 'identity':
                     raise InvalidInput('Compressed HTTP responses are not supported for resource imports.')
                 transfer = (response.getheader('Transfer-Encoding') or '').strip().lower()
@@ -201,9 +239,9 @@ class PublicPDFDownloader:
                         break
                     first_block = size == 0
                     size += len(block)
-                    if first_block and 'html' in self.allowed_formats and mime not in html_types | {'application/pdf'}:
+                    if first_block and 'html' in formats and mime in GENERIC_TYPES:
                         prefix = block[:1024]
-                        if b'%PDF-' not in prefix and re.search(br'<(?:!doctype\s+html|html)\b', prefix, re.I):
+                        if b'%PDF-' not in prefix and _HTML_SIGNATURE.search(prefix):
                             limit = min(limit, HTML_MAX_BYTES)
                             if length is not None and length > limit:
                                 raise ResourceTooLarge('HTML exceeds the 2 MiB extraction limit.')
@@ -215,29 +253,32 @@ class PublicPDFDownloader:
                 if length is not None and size != length:
                     raise AcquisitionFailed('The remote resource download was incomplete.')
                 stream.seek(0)
-                prefix = stream.read(1024)
-                source_format = 'pdf'
-                if mime not in html_types and b'%PDF-' in prefix:
-                    pass
-                elif 'html' in self.allowed_formats and (mime in html_types or (
-                        mime != 'application/pdf' and re.search(br'<(?:!doctype\s+html|html)\b', prefix, re.I))):
+                source_format = self._identify(stream, mime, target, formats)
+                stream.seek(0)
+                if source_format == 'html':
                     if size > HTML_MAX_BYTES:
                         raise ResourceTooLarge('HTML exceeds the 2 MiB extraction limit.')
-                    stream.seek(0)
+                    if validate_article:
+                        try:
+                            extract_html(stream.read(HTML_MAX_BYTES + 1), base_url=target.url, content_type=content_type)
+                        except UnsupportedFormat as exc:
+                            raise InvalidInput(str(exc)) from exc
+                elif source_format in {'markdown', 'text'}:
+                    if size > TEXT_MAX_BYTES:
+                        raise ResourceTooLarge('Text resources are limited to 2 MiB.')
                     try:
-                        extract_html(stream.read(HTML_MAX_BYTES + 1), base_url=target.url, content_type=content_type)
+                        text = decode_text(stream.read())
                     except UnsupportedFormat as exc:
                         raise InvalidInput(str(exc)) from exc
-                    source_format = 'html'
-                else:
-                    raise InvalidInput('The remote resource is not a supported PDF or HTML article.')
+                    if not (parse_markdown if source_format == 'markdown' else parse_text)(text).blocks:
+                        raise InvalidInput('The text resource is empty.')
                 stem = PurePosixPath(unquote(urlsplit(target.url).path)).stem
                 stem = re.sub(r'[^\w. -]', '_', stem).strip(' .')[:160] or 'resource'
-                return AcquiredPDF(stream, stem + '.' + source_format, original.url, target.url,
+                return AcquiredPDF(stream, f'{stem}.{SUFFIXES[source_format]}', original.url, target.url,
                                    digest.hexdigest(), datetime.now(timezone.utc), source_format, content_type)
         raise InvalidInput('Resource redirect limit exceeded.')
 
 
 class PublicResourceDownloader(PublicPDFDownloader):
-    """Share the same network policy and concurrency bound for PDF and HTML."""
-    allowed_formats = frozenset({'pdf', 'html'})
+    """Share the same network policy and concurrency bound for PDF, HTML, Markdown and text."""
+    allowed_formats = frozenset({'pdf', 'html', 'markdown', 'text'})
