@@ -30,6 +30,7 @@ class ResolvedScope:
     document_ids: list[UUID]
     # Requested via a collection or the library but not searchable yet.
     skipped_document_ids: list[UUID] = field(default_factory=list)
+    temporary_document_ids: list[UUID] = field(default_factory=list)
 
 @dataclass
 class Selection:

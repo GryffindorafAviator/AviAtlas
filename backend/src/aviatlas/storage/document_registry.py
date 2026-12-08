@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from aviatlas.parsing.models import Block
 from aviatlas.retrieval.models import RetrievalChunk
@@ -42,6 +42,8 @@ class DocumentRecord(BaseModel):
     filename: str
     filepath: Path | None = None
     title: Optional[str] = None
+    resource_mode: Literal["persistent", "temporary"] = "persistent"
+    expires_at: datetime | None = None
     processing_version: int = 0
     generation_id: UUID | None = None
     status: DocumentStatus = "uploaded"
@@ -53,14 +55,26 @@ class DocumentRecord(BaseModel):
     blocks: List[Block] = Field(default_factory=list)
     chunks: List[RetrievalChunk] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def validate_resource_lifecycle(self):
+        if self.resource_mode == 'temporary' and (self.expires_at is None or self.expires_at.tzinfo is None):
+            raise ValueError('Temporary resources require a timezone-aware expiration.')
+        if self.resource_mode == 'persistent' and self.expires_at is not None:
+            raise ValueError('Persistent resources cannot have an expiration.')
+        return self
+
     @property
     def indexed_chunks(self) -> List[RetrievalChunk]:
         """Chunks in the indexes: all chunks except those the user excluded."""
         return [c for c in self.chunks if not c.excluded]
 
+    def is_expired(self, now: datetime | None = None) -> bool:
+        return (self.resource_mode == "temporary" and self.expires_at is not None
+                and self.expires_at <= (now or datetime.now(timezone.utc)))
+
     @property
     def searchable(self) -> bool:
-        return self.status in SEARCHABLE_STATUSES and bool(self.indexed_chunks)
+        return not self.is_expired() and self.status in SEARCHABLE_STATUSES and bool(self.indexed_chunks)
 
     def set_status(self, status: DocumentStatus) -> None:
         """Update the lifecycle state and keep timestamps in sync."""
@@ -122,6 +136,11 @@ class DocumentRegistry:
     def all_records(self) -> List[DocumentRecord]:
         """Return all known document records."""
         return list(self._store.values())
+
+    def promote(self, record: DocumentRecord, collection_id: UUID | None = None) -> None:
+        if collection_id is not None:
+            raise ValueError("Collections require persistent collection storage.")
+        self.save(record)
 
     def stage_publication(self, document_id: UUID, payload: dict) -> None:
         from copy import deepcopy

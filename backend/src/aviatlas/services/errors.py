@@ -69,3 +69,7 @@ class ResourceTooLarge(ServiceError):
 
 class AcquisitionBusy(ServiceError):
     pass
+
+
+class ResourceExpired(ServiceError):
+    pass

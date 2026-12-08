@@ -10,6 +10,9 @@ Rules, in order of precedence:
   heading never ends a chunk.
 - A paragraph longer than `max_chars` is split at sentence boundaries.
 - Other blocks are packed greedily up to `max_chars`.
+- With `overlap_chars`, a text chunk starts with the last sentences (up to that many
+  characters) of the previous text chunk in the same section. Tables, equations and code
+  are only repeated whole, and overlap never crosses a heading.
 """
 from __future__ import annotations
 import re
@@ -20,6 +23,8 @@ from aviatlas.parsing.models import Block, BlockType
 from aviatlas.retrieval.models import RetrievalChunk
 
 CHUNKER_VERSION = "structured-v1"
+# Configuration of documents chunked before it was stored per document.
+LEGACY_CHUNKING = {CHUNKER_VERSION: {"max_chars": 1000, "min_chars": 200, "slack": 1.5, "overlap_chars": 0}}
 _SENTENCE_END = re.compile(r"(?<=[。！？；!?])\s*|(?<=[.;])\s+")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}")
 _ATOMIC = {BlockType.EQUATION, BlockType.CODE}
@@ -27,13 +32,14 @@ _ATOMIC = {BlockType.EQUATION, BlockType.CODE}
 Part = tuple[Block, str, str | None]  # block, text (may be a piece of the block), section
 
 
+def join(a: str, b: str) -> str:
+    # The split drops the space after Western punctuation; CJK text has none.
+    return a + b if not a or a.endswith(("。", "！", "？", "；")) else f"{a} {b}"
+
+
 def split_sentences(text: str, limit: int) -> list[str]:
     """Pack sentences into pieces of at most `limit` characters; a longer sentence is cut hard."""
     pieces, current = [], ""
-
-    def join(a: str, b: str) -> str:
-        # The split drops the space after Western punctuation; CJK text has none.
-        return a + b if not a or a.endswith(("。", "！", "？", "；")) else f"{a} {b}"
 
     for sentence in (s.strip() for s in _SENTENCE_END.split(text)):
         if not sentence:
@@ -57,8 +63,41 @@ def split_sentences(text: str, limit: int) -> list[str]:
 class StructuredChunker(Chunker):
     version = CHUNKER_VERSION
 
-    def __init__(self, max_chars: int = 1000, min_chars: int = 200, slack: float = 1.5):
-        self.max_chars, self.min_chars, self.slack = max_chars, min_chars, slack
+    def __init__(self, max_chars: int = 1000, min_chars: int = 200, slack: float = 1.5, overlap_chars: int = 0):
+        if max_chars < 1 or not 0 <= min_chars <= max_chars or slack < 1:
+            raise ValueError("Chunking needs max_chars >= 1, 0 <= min_chars <= max_chars and slack >= 1.")
+        if not 0 <= overlap_chars <= max_chars // 2:
+            raise ValueError("Chunk overlap must be between 0 and half of max_chars.")
+        self.max_chars, self.min_chars, self.slack, self.overlap_chars = max_chars, min_chars, slack, overlap_chars
+
+    @property
+    def config(self) -> dict:
+        """Stored with each document; a change marks documents for reprocessing."""
+        return {"max_chars": self.max_chars, "min_chars": self.min_chars, "slack": self.slack,
+                "overlap_chars": self.overlap_chars}
+
+    def _tail(self, parts: list[Part]) -> list[Part]:
+        """The end of the previous chunk to repeat: whole blocks, then whole sentences, within the budget."""
+        budget, picked = self.overlap_chars, []
+        for block, text, section in reversed(parts):
+            if block.type == BlockType.HEADING:
+                break
+            cost = len(text) + (1 if picked else 0)
+            if cost <= budget:
+                picked.insert(0, (block, text, section))
+                budget -= cost
+                continue
+            if block.type not in _ATOMIC and block.type != BlockType.TABLE:
+                tail = ""
+                for sentence in reversed([s.strip() for s in _SENTENCE_END.split(text) if s.strip()]):
+                    longer = join(sentence, tail) if tail else sentence
+                    if len(longer) + (1 if picked else 0) > budget:
+                        break
+                    tail = longer
+                if tail:
+                    picked.insert(0, (block, tail, section))
+            break
+        return picked
 
     def chunk(self, blocks: list[Block], document_id: uuid.UUID | None = None,
               knowledge_base_id: uuid.UUID | None = None) -> list[RetrievalChunk]:
@@ -66,6 +105,7 @@ class StructuredChunker(Chunker):
         chunks: list[RetrievalChunk] = []
         current: list[Part] = []
         section: str | None = None
+        previous: list[list[Part] | None] = [None]  # the last text chunk, for overlap
 
         def size(parts: list[Part]) -> int:
             return len("\n".join(text for _, text, _ in parts))
@@ -74,6 +114,11 @@ class StructuredChunker(Chunker):
             return any(block.type != BlockType.HEADING for block, _, _ in parts)
 
         def emit(items: list[Part], kind: str = "text", **extra) -> None:
+            lead: list[Part] = []
+            if (kind == "text" and self.overlap_chars and previous[0] and items[0][0].type != BlockType.HEADING
+                    and previous[0][-1][2] == items[0][2]):
+                lead = self._tail(previous[0])
+            previous[0] = items if kind == "text" else None
             body = [p for p in items if p[0].type != BlockType.HEADING] or items
             # A chunk can span a short section end and the next section; label it with the one
             # that contributes most of the text.
@@ -81,9 +126,13 @@ class StructuredChunker(Chunker):
             for _, text, sec in body:
                 weight[sec] = weight.get(sec, 0) + len(text)
             label = max(weight, key=weight.get)
-            ids = list(dict.fromkeys(block.id for block, _, _ in items))
+            ids = list(dict.fromkeys(block.id for block, _, _ in lead + items))
+            content = "\n".join(text for _, text, _ in items)
+            if lead:
+                overlap = "\n".join(text for _, text, _ in lead) + "\n"
+                content, extra = overlap + content, {**extra, "overlap_chars": len(overlap)}
             chunks.append(RetrievalChunk(
-                id=uuid.uuid4(), content="\n".join(text for _, text, _ in items), block_ids=ids,
+                id=uuid.uuid4(), content=content, block_ids=ids,
                 document_id=document_id, knowledge_base_id=knowledge_base_id,
                 section_title=label, metadata={"kind": kind, **extra}))
 

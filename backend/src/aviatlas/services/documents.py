@@ -9,12 +9,14 @@ from threading import Lock, RLock
 from uuid import UUID, uuid4
 
 from aviatlas.chunking.anchors import occurrences
+from aviatlas.chunking.coverage import incomplete_blocks
+from aviatlas.chunking.structured_chunker import LEGACY_CHUNKING
 from aviatlas.retrieval.guard import index_guard
 from aviatlas.parsing.formats import UnsupportedFormat, check_content, source_format
 from aviatlas.storage.document_registry import DocumentRecord
 from aviatlas.retrieval.tokenizer import tokenize
 from aviatlas.services.errors import (
-    InvalidInput, DocumentNotFound, DocumentNotReady, DocumentProcessingFailed, DocumentBusy, DuplicateDocument,
+    ResourceExpired, InvalidInput, DocumentNotFound, DocumentNotReady, DocumentProcessingFailed, DocumentBusy, DuplicateDocument,
 )
 from aviatlas.services.models import ParseResult
 from aviatlas.services.ports import DocumentRepository, Parser, Chunker, Embedder, KeywordIndex, VectorIndex
@@ -44,7 +46,9 @@ class DocumentService:
     def __init__(self, repository: DocumentRepository, vectors: VectorIndex,
                  upload_dir: Path, parser_factory: Callable[[], Parser],
                  chunker: Chunker, embedder: Embedder | None,
-                 keywords: KeywordIndex | None = None, tokenizer=tokenize, corrections=None):
+                 keywords: KeywordIndex | None = None, tokenizer=tokenize, corrections=None,
+                 clock=None):
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.tasks = None
         self.repository = repository
         self.corrections = corrections
@@ -67,13 +71,16 @@ class DocumentService:
         record = self.repository.get(document_id)
         if record is None:
             raise DocumentNotFound("Document not found.")
+        if record.is_expired(self.clock()):
+            raise ResourceExpired("Temporary resource has expired.")
         return record
 
     def list(self, limit: int = 20, offset: int = 0, document_ids: set[UUID] | None = None,
              *, query: str | None = None, status: str | None = None,
              source_format: str | None = None, tag: str | None = None,
-             sort_by: str = "uploaded_at", order: str = "desc"):
-        records = self.repository.all_records()
+             sort_by: str = "uploaded_at", order: str = "desc", resource_mode: str = "persistent"):
+        records = [r for r in self.repository.all_records()
+                   if r.resource_mode == resource_mode and not r.is_expired(self.clock()) and r.status != "deleting"]
         if document_ids is not None:
             records = [r for r in records if r.id in document_ids]
         if query and query.strip():
@@ -113,6 +120,14 @@ class DocumentService:
             record.update_metadata(**cleaned)
             self.repository.save(record)
             return record
+
+    def needs_reprocess(self, record: DocumentRecord) -> bool:
+        """Indexed with another chunker version or chunking configuration than the current one."""
+        if record.status != "indexed":
+            return False
+        version, config = getattr(self.chunker, "version", None), getattr(self.chunker, "config", None)
+        stored = record.metadata.get("chunking") or LEGACY_CHUNKING.get(record.metadata.get("chunker"))
+        return record.metadata.get("chunker") != version or (config is not None and stored != config)
 
     def reading_progress(self, document_id: UUID) -> dict:
         return self.get(document_id).metadata.get("reading_progress") or {"page_number": 1, "position": 0}
@@ -172,13 +187,17 @@ class DocumentService:
                     self.repository.save(record)
                 logger.exception("Background processing interrupted: %s", document_id)
 
-    def delete(self, document_id: UUID) -> None:
+    def delete(self, document_id: UUID, *, expired_only: bool = False) -> bool:
         lock = self._lock_for(document_id)
         if not lock.acquire(blocking=False):
             raise DocumentBusy("Document is being processed. Delete it after processing finishes.")
         try:
-            record = self.get(document_id)
-            if record.status in {"parsing", "indexing"}:
+            record = self.repository.get(document_id)
+            if record is None:
+                raise DocumentNotFound("Document not found.")
+            if expired_only and not record.is_expired(self.clock()):
+                return False
+            if record.status in {"parsing", "indexing"} and not expired_only:
                 raise DocumentBusy("Document is being processed. Please wait.")
             record.set_status("deleting")
             self.repository.save(record)
@@ -188,12 +207,27 @@ class DocumentService:
                 if record.filepath:
                     record.filepath.unlink(missing_ok=True)
                 self.repository.delete(document_id)
+                return True
             except Exception as exc:
                 record.update_metadata(last_error="Deletion failed. Please retry deletion.")
                 self.repository.save(record)
                 raise DocumentProcessingFailed("Deletion failed. Please retry deletion.") from exc
         finally:
             lock.release()
+
+    def cleanup_expired(self) -> int:
+        removed = 0
+        for record in self.repository.all_records():
+            if not record.is_expired(self.clock()):
+                continue
+            try:
+                if self.delete(record.id, expired_only=True):
+                    removed += 1
+            except (DocumentBusy, DocumentNotFound):
+                continue  # Active processing is cleaned once it releases its lock.
+            except DocumentProcessingFailed:
+                logger.warning("Temporary resource cleanup will be retried: %s", record.id)
+        return removed
 
     def repair_records(self) -> None:
         """Backfill content hashes for deduplication, drop titles that were only the
@@ -242,6 +276,7 @@ class DocumentService:
         return rebuilt
 
     def recover_interrupted(self) -> None:
+        self.cleanup_expired()
         self.recover_publications()
         managed = self.tasks.recover() if self.tasks is not None else set()
         # One server process only: any in-flight records belong to the previous run.
@@ -272,17 +307,26 @@ class DocumentService:
                 except DocumentProcessingFailed:
                     logger.exception("Could not resume deletion: %s", record.id)
 
-    def upload(self, filename: str | None, stream: BinaryIO, *, source_metadata: dict | None = None) -> DocumentRecord:
+    def upload(self, filename: str | None, stream: BinaryIO, *, source_metadata: dict | None = None,
+               resource_mode: str = "persistent", expires_at: datetime | None = None) -> DocumentRecord:
         try:
             fmt = source_format(filename)
         except UnsupportedFormat as exc:
             raise InvalidInput(str(exc)) from exc
+        if resource_mode not in {'persistent', 'temporary'}:
+            raise InvalidInput('Invalid resource mode.')
+        if resource_mode == 'temporary' and (expires_at is None or expires_at.tzinfo is None or expires_at <= self.clock()):
+            raise InvalidInput('Temporary resources need a future timezone-aware expiration.')
+        if resource_mode == 'persistent' and expires_at is not None:
+            raise InvalidInput('Persistent resources cannot expire.')
         record = self.repository.register(filename)
+        record.resource_mode, record.expires_at = resource_mode, expires_at
         record.metadata.update(source_metadata or {})
         record.metadata["source_format"] = fmt
-        file_path = self.upload_dir.resolve() / f"{record.id}{Path(filename).suffix.lower()}"
+        storage_dir = self.upload_dir.resolve() / "temporary" if resource_mode == "temporary" else self.upload_dir.resolve()
+        file_path = storage_dir / f"{record.id}{Path(filename).suffix.lower()}"
         try:
-            self.upload_dir.mkdir(parents=True, exist_ok=True)
+            storage_dir.mkdir(parents=True, exist_ok=True)
             sha256 = _copy_and_hash(stream, file_path)
         except Exception as exc:
             record.set_status("failed")
@@ -290,7 +334,11 @@ class DocumentService:
             logger.exception("Document upload failed: %s", record.id)
             raise DocumentProcessingFailed("Failed to save file. Check server logs and retry.") from exc
         try:
-            check_content(file_path, fmt)
+            if fmt == 'html':
+                from aviatlas.parsing.html_parser import HTMLDocumentParser
+                HTMLDocumentParser().parse(file_path, content_type=record.metadata.get('http_content_type') or '')
+            else:
+                check_content(file_path, fmt)
         except UnsupportedFormat as exc:
             file_path.unlink(missing_ok=True)
             self.repository.delete(record.id)
@@ -299,7 +347,8 @@ class DocumentService:
         # cannot both be kept.
         with self._upload_guard:
             existing = next((r for r in self.repository.all_records()
-                             if r.id != record.id and r.metadata.get("sha256") == sha256), None)
+                             if r.id != record.id and r.resource_mode == resource_mode and not r.is_expired(self.clock())
+                             and r.metadata.get("sha256") == sha256), None)
             if existing is not None:
                 file_path.unlink(missing_ok=True)
                 self.repository.delete(record.id)
@@ -326,6 +375,8 @@ class DocumentService:
             raise DocumentNotFound("Document not found.")
         if not record.filepath or not record.filepath.exists():
             raise DocumentNotFound("Uploaded file is missing from disk.")
+        if record.is_expired(self.clock()):
+            raise ResourceExpired("Temporary resource has expired.")
         # A document that is already searchable keeps serving its current index and chunks
         # until the new version is complete (System Design §12.4).
         previous = bool(record.indexed_chunks) and self._indexes_ready(record)
@@ -336,7 +387,10 @@ class DocumentService:
         try:
             if not previous:
                 self._delete_indexes(document_id)
-            parsed = self.parser_factory().parse(record.filepath)
+            parser = self.parser_factory()
+            parse_with_metadata = getattr(parser, "parse_with_metadata", None)
+            parsed = (parse_with_metadata(record.filepath, record.metadata) if parse_with_metadata
+                      else parser.parse(record.filepath))
             chunks = self.chunker.chunk(parsed.blocks, document_id=document_id, knowledge_base_id=None)
             if not chunks:
                 raise ValueError("No searchable text was extracted from the document.")
@@ -347,13 +401,24 @@ class DocumentService:
             vectors = self.embedder.encode([c.resolved_text for c in included])
             candidate = record.model_copy(deep=True)
             candidate.blocks, candidate.chunks = parsed.blocks, chunks
-            candidate.title = record.metadata.get("user_title", parsed.metadata.title)
+            # Precedence: the user's edits, then the publisher's citation metadata, then what the parser found.
+            publication = record.metadata.get("publication") or {}
+            candidate.title = record.metadata.get("user_title", publication.get("title") or parsed.metadata.title)
             metadata = parsed.metadata.model_dump()
+            if publication.get("authors"):
+                metadata["authors"] = publication["authors"]
             for field in ("authors", "tags"):
                 if f"user_{field}" in record.metadata:
                     metadata[field] = record.metadata[f"user_{field}"]
             metadata["source_format"] = record.metadata.get("source_format") or metadata["source_format"] or "pdf"
-            candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None))
+            incomplete = incomplete_blocks(parsed.blocks, chunks)
+            if incomplete:
+                logger.warning("Document %s: %d blocks are not fully covered by chunks", document_id, len(incomplete))
+                metadata["extraction_warnings"] = [*metadata["extraction_warnings"],
+                    f"{len(incomplete)} passages could not be fully included in search chunks; "
+                    "they appear in the reader but parts of them are not searchable."]
+            candidate.update_metadata(**metadata, chunker=getattr(self.chunker, "version", None),
+                                      chunking=getattr(self.chunker, "config", None))
             candidate.parsed_at = datetime.now(timezone.utc)
             candidate.processing_version = record.processing_version + 1
             candidate.generation_id = generation_id or uuid4()
@@ -405,6 +470,8 @@ class DocumentService:
                     self.repository.finish_publication(document_id)
                 except Exception:
                     logger.exception("Failed to clean up index: %s", document_id)
+            if isinstance(exc, ResourceExpired):
+                raise
             raise DocumentProcessingFailed(
                 "Document processing failed. Check server logs and retry parsing."
             ) from exc
@@ -419,12 +486,16 @@ class DocumentService:
     def _publish(self, publication: dict) -> None:
         """Idempotent replay; caller holds the index write lock."""
         candidate = DocumentRecord.model_validate(publication["record"])
+        if candidate.is_expired(self.clock()):
+            raise ResourceExpired("Temporary resource expired before publication.")
         ids = [c.id for c in candidate.indexed_chunks]
         self.vectors.replace(candidate.id, ids, publication["vectors"], model_name=publication["model"])
         self._write_keywords(candidate.id, candidate.indexed_chunks)
         if self.corrections is not None:
             self.corrections.set_attachments({UUID(key): UUID(value) if value else None
                                              for key, value in publication["attachments"].items()})
+        if candidate.is_expired(self.clock()):
+            raise ResourceExpired("Temporary resource expired during publication.")
         self.repository.save(candidate)
 
     def recover_publications(self) -> int:
@@ -436,7 +507,10 @@ class DocumentService:
         recovered = 0
         for document_id, publication in self.repository.pending_publications():
             with self._lock_for(document_id), index_guard.write():
-                if self.repository.get(document_id) is not None:
+                stored = self.repository.get(document_id)
+                if stored is not None and stored.is_expired(self.clock()):
+                    continue  # Failed cleanup retains the journal for later deletion, never replay.
+                if stored is not None:
                     candidate = DocumentRecord.model_validate(publication["record"])
                     if candidate.id != document_id:
                         raise ValueError("Publication document identity mismatch.")

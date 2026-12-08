@@ -38,6 +38,23 @@ def create_parser():
     from aviatlas.parsing.router import FormatRouter
     return FormatRouter(_docling)
 
+def _env_number(name: str, default, kind=int):
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return kind(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number.") from exc
+
+
+def create_chunker() -> StructuredChunker:
+    """Chunk size and overlap from the environment; a change marks indexed documents for reprocessing."""
+    return StructuredChunker(max_chars=_env_number("AVIATLAS_CHUNK_MAX_CHARS", 1000),
+                             min_chars=_env_number("AVIATLAS_CHUNK_MIN_CHARS", 200),
+                             overlap_chars=_env_number("AVIATLAS_CHUNK_OVERLAP_CHARS", 0))
+
+
 @dataclass
 class Services:
     documents: DocumentService
@@ -71,7 +88,7 @@ def _build_services() -> Services:
     corrections, logs = SQLiteCorrectionRepository(repository), SQLiteQALogRepository(repository)
     conversations = ConversationService(SQLiteConversationRepository(repository), retriever, answerer, resolver, logs=logs)
     documents = DocumentService(repository, vectors, data_dir / "uploads", create_parser,
-                                StructuredChunker(max_chars=1000), embedder, keywords, corrections=corrections)
+                                create_chunker(), embedder, keywords, corrections=corrections)
     services = Services(
         documents,
         QuestionAnsweringService(repository, retriever, answerer, resolver, logs=logs),

@@ -60,6 +60,21 @@ class SQLiteDocumentRepository:
             rows = connection.execute("SELECT payload FROM documents ORDER BY rowid").fetchall()
         return [DocumentRecord.model_validate_json(row[0]) for row in rows]
 
+    def promote(self, record: DocumentRecord, collection_id: UUID | None = None) -> None:
+        from aviatlas.services.errors import CollectionNotFound, DocumentNotFound
+        with self.connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if collection_id is not None:
+                if not connection.execute('SELECT 1 FROM collections WHERE id=?', (str(collection_id),)).fetchone():
+                    raise CollectionNotFound('Collection not found.')
+            result = connection.execute('UPDATE documents SET payload=? WHERE id=?',
+                                        (record.model_dump_json(), str(record.id)))
+            if result.rowcount != 1:
+                raise DocumentNotFound('Document not found.')
+            if collection_id is not None:
+                connection.execute('INSERT OR IGNORE INTO document_collections VALUES (?, ?)',
+                                   (str(record.id), str(collection_id)))
+
     def stage_publication(self, document_id: UUID, payload: dict) -> None:
         with self.connect() as connection:
             connection.execute("INSERT INTO document_publications VALUES (?, ?) "

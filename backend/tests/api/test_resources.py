@@ -122,7 +122,7 @@ def test_redirect_alias_is_preserved_and_deduplicated(library):
 @pytest.mark.parametrize('body,status', [
     ({'url': 'file:///secret'}, 400), ({'url': 'http://127.0.0.1/secret'}, 400),
     ({'url': 'http://169.254.169.254/latest/meta-data'}, 400),
-    ({'url': URL, 'mode': 'temporary'}, 422), ({'url': ''}, 422),
+    ({'url': URL, 'mode': 'unsupported'}, 422), ({'url': ''}, 422),
     ({'url': URL, 'collection_id': 'bad'}, 422),
 ])
 def test_bad_imports_do_not_create_artifacts(library, body, status):

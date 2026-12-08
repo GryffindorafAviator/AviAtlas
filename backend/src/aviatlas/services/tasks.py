@@ -5,7 +5,7 @@ from threading import Event, Lock, Thread
 from uuid import UUID
 
 from aviatlas.services.errors import (
-    DocumentBusy, DocumentNotFound, DocumentProcessingFailed, InvalidInput, TaskNotFound,
+    ResourceExpired, DocumentBusy, DocumentNotFound, DocumentProcessingFailed, InvalidInput, TaskNotFound,
 )
 from aviatlas.storage.task_repository import ProcessingTask, SQLiteTaskRepository, now_utc
 
@@ -27,6 +27,9 @@ class TaskService:
         task = self.repository.get(task_id)
         if task is None:
             raise TaskNotFound('Processing task not found.')
+        record = self.documents.repository.get(task.document_id)
+        if record is not None and record.is_expired(self.documents.clock()):
+            raise ResourceExpired('Temporary resource has expired.')
         return task
 
     def latest(self, document_id: UUID) -> ProcessingTask | None:
@@ -87,6 +90,12 @@ class TaskService:
             now = self.clock()
             if task is None or task.status != 'queued' or task.available_at > now:
                 return False
+            record = self.documents.repository.get(task.document_id)
+            if record is None:
+                return False
+            if record.is_expired(self.documents.clock()):
+                self.documents.delete(record.id, expired_only=True)
+                return False
             attempts = task.attempts
             task.status, task.attempts = 'running', attempts + 1
             task.started_at, task.updated_at = now, now
@@ -114,6 +123,10 @@ class TaskService:
         return bool(record and record.filepath and record.filepath.is_file())
 
     def _fail(self, task, error, *, retryable):
+        expired = self.documents.repository.get(task.document_id)
+        if expired is not None and expired.is_expired(self.documents.clock()):
+            self.documents.delete(task.document_id, expired_only=True)
+            return
         now = self.clock()
         task.last_error, task.updated_at = error, now
         record = self.documents.get(task.document_id)
@@ -130,7 +143,9 @@ class TaskService:
         self.repository.transition(task, expected='running', attempts=task.attempts, record=record)
 
     def _recover_task(self, task) -> bool:
-        record = self.documents.get(task.document_id)
+        record = self.documents.repository.get(task.document_id)
+        if record is None or record.is_expired(self.documents.clock()):
+            return False
         now = self.clock()
         expected = task.status
         if record.generation_id == task.generation_id and record.status == 'indexed':

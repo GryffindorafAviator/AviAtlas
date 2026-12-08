@@ -65,6 +65,27 @@ def text_layer(page_count: int, missing: list[int]) -> str:
     return "scanned" if len(missing) >= SCANNED_SHARE * page_count else "mixed"
 
 
+STRATEGIES = {"native": "docling-native", "mixed": "docling-ocr-regions", "scanned": "docling-ocr-full"}
+
+
+def extraction_notes(blocks: list[Block], layer: str | None, ocr_pages: list[int]) -> list[str]:
+    """Limitations a reader should know about, recorded with the document."""
+    notes = []
+    if layer == "scanned":
+        notes.append("Scanned PDF: all text comes from OCR and may contain recognition errors.")
+    elif layer == "mixed":
+        pages = ", ".join(map(str, ocr_pages[:20])) + (" …" if len(ocr_pages) > 20 else "")
+        notes.append(f"{len(ocr_pages)} pages had no text layer and were read with OCR (pages {pages}).")
+    if any(b.type == BlockType.EQUATION for b in blocks):
+        notes.append("Equations keep the PDF's text layer; their LaTeX is not reconstructed.")
+    figures = sum(b.type == BlockType.PICTURE and not b.content for b in blocks)
+    if figures:
+        notes.append(f"{figures} figures are images; only their captions are searchable.")
+    if not any(b.content for b in blocks):
+        notes.append("No text was extracted.")
+    return notes
+
+
 class DoclingParser(DocumentParser):
     """Docling for PDF and DOCX. PDFs are routed by text layer:
 
@@ -101,11 +122,11 @@ class DoclingParser(DocumentParser):
             page_count, missing = pages_without_text(file_path)
             layer = text_layer(page_count, missing)
             doc = self._converter(layer).convert(str(file_path)).document
-            extra = {"source_format": "pdf", "text_layer": layer,
+            extra = {"source_format": "pdf", "text_layer": layer, "extraction_strategy": STRATEGIES[layer],
                      "ocr_pages": missing if layer != "native" else []}
         else:
             doc = self._converter("native").convert(str(file_path)).document
-            extra = {"source_format": "docx"}
+            extra = {"source_format": "docx", "extraction_strategy": "docling-docx"}
 
         blocks = []
         title = None
@@ -118,8 +139,9 @@ class DoclingParser(DocumentParser):
                 if title is None and item.label == DocItemLabel.TITLE and block.content:
                     title = " ".join(block.content.split())[:300]
 
+        notes = extraction_notes(blocks, extra.get("text_layer"), extra.get("ocr_pages") or [])
         metadata = DocumentMetadata(title=title, authors=[], page_count=len(doc.pages) or None,
-                                    language=None, **extra)
+                                    language=None, extraction_warnings=notes, **extra)
         return ParsedDocument(metadata=metadata, blocks=blocks)
 
     def _create_block(self, item: Any, doc: Any, order: int) -> Block | None:

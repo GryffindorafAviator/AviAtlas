@@ -101,3 +101,29 @@ def test_documents_from_an_older_chunker_are_flagged(client):
     record.metadata.pop('chunker')
     client.repo.save(record)
     assert client.http.get(f'/api/v1/documents/{doc}').json()['needs_reprocess'] is True
+
+
+def test_chunking_settings_are_recorded_and_a_change_flags_reprocessing(client):
+    doc = upload(client, 'a.txt', b'alpha').json()['document_id']
+    summary = client.http.get(f'/api/v1/documents/{doc}').json()
+    assert summary['chunking'] == StructuredChunker().config and summary['needs_reprocess'] is False
+    # Documents indexed before settings were recorded count as the structured-v1 defaults.
+    record = client.repo.get(doc)
+    record.metadata.pop('chunking')
+    client.repo.save(record)
+    assert client.http.get(f'/api/v1/documents/{doc}').json()['needs_reprocess'] is False
+    client.docs.chunker = StructuredChunker(overlap_chars=100)
+    assert client.http.get(f'/api/v1/documents/{doc}').json()['needs_reprocess'] is True
+    assert client.http.get('/api/v1/documents').json()['items'][0]['needs_reprocess'] is True
+
+
+def test_text_lost_by_chunking_is_reported(client):
+    class Lossy(StructuredChunker):
+        def chunk(self, blocks, **kwargs):
+            return super().chunk(blocks[:1], **kwargs)
+    client.docs.chunker = Lossy()
+    doc = upload(client, 'b.md', b'# Title\n\nFirst paragraph.\n\nSecond paragraph.').json()['document_id']
+    summary = client.http.get(f'/api/v1/documents/{doc}').json()
+    assert summary['status'] == 'indexed'
+    assert summary['extraction_warnings'] == [
+        '2 passages could not be fully included in search chunks; they appear in the reader but parts of them are not searchable.']

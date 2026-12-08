@@ -40,8 +40,8 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Public PDF URL acquisition is implemented below; temporary resources,
-  notes/annotations, MCP/Notion export and production deployment remain outstanding.
+- Phase 2 is complete (below); notes/annotations, MCP/Notion export and production
+  deployment remain outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -191,3 +191,86 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **270 pass
 The public Mozilla PDF.js demonstration PDF also passed a real HTTPS download
 smoke test with certificate verification enabled. `git diff --check` passed.
 No retrieval/generation quality benchmark was changed or claimed.
+
+
+## Phase 2 increment: HTML article acquisition and extraction
+
+The resource import API now automatically accepts PDF or HTML, sharing the same
+pinned-IP transport, redirect checks and bounded download policy. Original HTML
+bytes and their hash are authoritative snapshots; untrusted snapshots are served
+as download-only attachments. HTML extraction runs without Docling or a browser.
+
+The new parser extracts title/authors, heading levels, paragraphs, lists, code,
+tables and safe source links. It filters known boilerplate and exposes heuristic
+fallbacks/limitations through `extraction_warnings`. HTML is limited to 2 MiB, with
+additional depth, node and table limits. No JavaScript, external assets or linked
+resources are executed/fetched. Empty/script-only pages and recognizable small
+login pages are rejected before creating documents/tasks.
+
+Reader block responses expose heading levels, links and source anchors; search
+and answer sources expose original URLs and anchors while retaining block IDs.
+HTTP encoding/source context survives reprocessing, including user metadata edits.
+Local HTML uploads use the same parser. The existing chunking and ranking strategy
+was preserved, so this increment makes no retrieval quality benchmark claim.
+
+See [Resource acquisition](resource-acquisition.md#html-article-extraction) for the
+API extension, parsing limits, real public-document smoke test and known limits.
+Temporary-resource expiration/isolation is implemented in the following increment.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **302 passed**.
+`git diff --check` passed. A real HTTPS fetch of Python's public Data Structures
+tutorial produced 149 blocks, 14 headings and 40 code blocks; only temporary files
+were used, with no user-library writes or model calls.
+
+
+## Phase 2 increment: isolated temporary resources
+
+URL imports support `mode=temporary` with a default one-hour TTL (60–86,400 seconds).
+Temporary records/files remain durable until expiration cleanup but are absent from
+Library, collection/default retrieval and default task listings. Explicit document
+IDs support search and stateless questions. Temporary Q&A logs and persistent
+conversations are intentionally disabled; saved conversations/verification require
+promotion to the library. Missing/expired selected-document IDs cannot leak into
+persistent history.
+
+Expired retained IDs return 410; physically removed IDs return 404. A separate
+resource-maintenance thread cleans expired files, both indexes and cascading task,
+publication/correction data every 30 seconds. Processing locks, publication checks
+and completion-time validation prevent active processing or model generation from
+serving an expired result. Startup purges expiration before journal/task recovery.
+Transient deletion failure remains nonserving and is retried.
+
+`GET /api/v1/resources/temporary` lists active temporary records.
+`POST /api/v1/resources/{id}/save` promotes before expiry, reusing IDs, generation
+and the blob while atomically updating mode/expiry and optional collection membership.
+Promotion checks existing persistent URL/hash conflicts, and matching retries are
+idempotent. A stale expiry scan cannot remove a promoted resource.
+
+Old snapshots default to persistent. Mode/expiry fields use the existing snapshot
+store; no new database engine, queue system or embedding/retrieval strategy was added.
+See [Resource acquisition](resource-acquisition.md#temporary-resource-mode) for
+contracts, retention boundaries, lifecycle checks and known single-process limits.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **329 passed**.
+Fresh-process tests verify active isolation and expired-journal cleanup. `git diff
+--check` passed. No retrieval/generation benchmark changes are claimed.
+
+
+## Phase 2 completion: scholarly references, text URLs, extraction and chunking
+
+- Imports accept DOI and arXiv references; landing-page `citation_*` metadata resolves the public
+  full-text PDF and publication metadata (DOI, date, venue, authors). Inaccessible PDFs fall back to
+  the landing page with a warning. Markdown/text URLs are imported. See
+  [Resource acquisition](resource-acquisition.md#scholarly-references).
+- PDF/DOCX record `extraction_strategy` and warnings (OCR, equations, image-only figures). See
+  [Parsing](parsing.md#extraction-strategy-and-warnings).
+- Chunk size and overlap are configurable and stored per document; changes flag reprocessing.
+  A coverage check reports text that chunking did not include. See [Chunking](chunking.md#configuration).
+- API additions to document summaries: `landing_url`, `publication`, `chunking`. Defaults keep
+  existing chunking unchanged, so no retrieval quality change is claimed.
+
+Not done: OCR quality was not re-measured (routing unchanged since M5); LaTeX equation recovery
+and per-site landing-page scrapers are out of scope.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **344 passed**.
+`git diff --check` passed. Live acquisition check listed in the resource document.

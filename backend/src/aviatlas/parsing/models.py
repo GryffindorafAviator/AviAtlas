@@ -72,6 +72,11 @@ class ProvenanceItem(BaseModel):
     text_span: TextSpan | None = None
 
 
+class DocumentLink(BaseModel):
+    text: str
+    url: str
+
+
 class Block(BaseModel):
     """Semantic source content unit extracted from a document."""
 
@@ -79,6 +84,9 @@ class Block(BaseModel):
     type: BlockType
     content: str
     order: int = Field(ge=0)
+    heading_level: int | None = Field(default=None, ge=1, le=6)
+    source_anchor: str | None = None
+    links: list[DocumentLink] = Field(default_factory=list)
     provenance: list[ProvenanceItem] = Field(default_factory=list)
 
 
@@ -89,7 +97,9 @@ class DocumentMetadata(BaseModel):
     authors: list[str] = Field(default_factory=list)
     page_count: int | None = Field(default=None, ge=1)
     language: str | None = None
-    source_format: str | None = None  # pdf | docx | markdown | text
+    source_format: str | None = None  # pdf | docx | markdown | text | html
+    extraction_strategy: str | None = None
+    extraction_warnings: list[str] = Field(default_factory=list)
     # PDF only: "native" (every page has a text layer), "mixed", or "scanned".
     text_layer: str | None = None
     # PDF pages without a usable text layer; OCR was applied to them.

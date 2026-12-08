@@ -4,8 +4,9 @@ import zipfile
 from pathlib import Path
 
 # suffix -> source format
-FORMATS = {".pdf": "pdf", ".docx": "docx", ".md": "markdown", ".markdown": "markdown", ".txt": "text"}
+FORMATS = {".pdf": "pdf", ".docx": "docx", ".md": "markdown", ".markdown": "markdown", ".txt": "text", ".html": "html", ".htm": "html"}
 MEDIA_TYPES = {
+    "html": "application/octet-stream",  # original untrusted HTML is download-only
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "markdown": "text/markdown; charset=utf-8",
@@ -21,7 +22,7 @@ class UnsupportedFormat(ValueError):
 def source_format(filename: str | None) -> str:
     suffix = Path(filename or "").suffix.lower()
     if suffix not in FORMATS:
-        raise UnsupportedFormat("Supported formats: PDF, DOCX, Markdown (.md), and plain text (.txt).")
+        raise UnsupportedFormat("Supported formats: PDF, DOCX, Markdown (.md), plain text (.txt), and HTML (.html).")
     return FORMATS[suffix]
 
 
@@ -43,6 +44,9 @@ def check_content(path: Path, fmt: str) -> None:
         with path.open("rb") as handle:
             if b"%PDF-" not in handle.read(1024):
                 raise UnsupportedFormat("The file is not a valid PDF.")
+    elif fmt == "html":
+        from aviatlas.parsing.html_parser import HTMLDocumentParser
+        HTMLDocumentParser().parse(path)
     elif fmt == "docx":
         try:
             with zipfile.ZipFile(path) as archive:
