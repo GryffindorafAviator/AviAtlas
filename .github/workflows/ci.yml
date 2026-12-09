@@ -58,8 +58,9 @@ jobs:
       - name: Python dependencies
         working-directory: backend
         # Chroma advisories concern its HTTP server; AviAtlas embeds Chroma and opens no port for it.
+        # The runner's preinstalled setuptools is old and would be reported, though AviAtlas does not use it.
         run: |
-          pip install pip-audit
+          pip install --upgrade pip setuptools pip-audit
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install .
           pip-audit --skip-editable --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
