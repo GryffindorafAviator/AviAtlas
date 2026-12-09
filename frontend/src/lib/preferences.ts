@@ -24,7 +24,7 @@ const SCORES_KEY = 'aviatlas-show-scores';
 export const useShowScores = () => useRaw(SCORES_KEY) === '1';
 export const setShowScores = (on: boolean) => writeRaw(SCORES_KEY, on ? '1' : null);
 
-// Text size scales the root font size; index.html applies it before first paint.
+// Text size scales the root font size; public/theme-init.js applies it before first paint.
 export type TextSize = 'small' | 'default' | 'large';
 const TEXT_KEY = 'aviatlas-text-size';
 const textSize = (raw: string | null): TextSize => raw === 'small' || raw === 'large' ? raw : 'default';

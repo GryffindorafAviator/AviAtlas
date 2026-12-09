@@ -43,7 +43,7 @@ it('creates a collection, manages membership, filters documents, and deletes onl
   await user.click(within(dialog).getByRole('button', { name: 'Save collections' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-  await user.click(await screen.findByRole('link', { name: 'Physics 1' }));
+  await user.click(await screen.findByRole('link', { name: 'Physics, 1 document' }));
   expect(await screen.findByText('book.pdf')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Delete collection' }));
   await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete collection' }));
@@ -75,7 +75,7 @@ it('uploads into the open collection', async () => {
     return json({ items: [], total: 0 });
   }));
   const user = userEvent.setup(); const { container } = renderApp();
-  await user.click(await screen.findByRole('link', { name: 'Physics 0' }));
+  await user.click(await screen.findByRole('link', { name: 'Physics, 0 documents' }));
   await screen.findByText('This collection is empty');
   await user.upload(container.querySelector('input[type=file]') as HTMLInputElement, new File(['%PDF'], 'new.pdf', { type: 'application/pdf' }));
   await waitFor(() => expect(uploadUrl).toBe('/api/v1/documents/upload?collection_id=c1'));

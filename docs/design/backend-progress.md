@@ -38,9 +38,8 @@ current single-process service.
 - Library filters currently load snapshots before filtering. Database-side indexing
   and queries will be needed for large libraries.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
-  durable task scheduling is implemented below; chunk-edit publication recovery
-  remains outstanding.
-- Phases 2–5 are complete (below); production deployment (Phase 6) remains outstanding.
+  durable task scheduling and chunk-edit recovery (Phase 6) are implemented below.
+- Phases 2–6 are complete (below).
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -322,3 +321,19 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **357 pass
 Tests use a local fake Notion MCP server; no write to a real Notion workspace has been made yet.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **370 passed**; frontend 67 passed.
+
+
+## Phase 6: production readiness
+
+- Chunk edits are published through the publication journal; a crash at any write completes on
+  restart. See [Corrections](corrections.md#rebuilding).
+- `GET /api/v1/ready` (readiness) next to `/health` (liveness).
+- Uploads limited by `AVIATLAS_MAX_UPLOAD_MB` (default 200; 413).
+- Dependencies: Docling, Chroma and OpenTelemetry stacks upgraded (Pillow 13); frontend on Vite 8,
+  Vitest 4, KaTeX 0.19, jsdom 27. Audits clean except Chroma server advisories, which do not apply.
+  The newer jsdom exposed a missing space in the Library collection links' accessible name; fixed.
+- Docker Compose deployment, GitHub Actions CI. See [Deployment](deployment.md).
+
+Not done: hard timeouts for parsing/embedding, task and audit-log retention, multi-user access.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **382 passed**; frontend 67 passed.

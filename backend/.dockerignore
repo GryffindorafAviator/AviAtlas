@@ -1,0 +1,11 @@
+.env
+.venv
+.pytest_cache
+data
+eval
+uploads
+test_chroma_db
+scripts
+tests
+**/__pycache__
+src/aviatlas/evaluation

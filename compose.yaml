@@ -1,0 +1,28 @@
+# docker compose up --build  →  http://127.0.0.1:8080  (see docs/design/deployment.md)
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      AVIATLAS_DATA_DIR: /data
+    volumes:
+      - aviatlas-data:/data
+    # Not published: only the frontend proxy reaches it.
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Loopback only: AviAtlas has no login.
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  aviatlas-data:

@@ -92,7 +92,43 @@ def read_root():
 
 @app.get("/api/v1/health")
 def health_check():
+    """Liveness: the process answers. Does not touch storage or models."""
     return {"status": "ok"}
+
+def _worker_alive(worker) -> bool:
+    thread = getattr(worker, "_thread", None)
+    return worker is None or (thread is not None and thread.is_alive())
+
+@app.get("/api/v1/ready")
+def readiness(response: Response, services: Services = Depends(get_services)):
+    """Readiness: startup recovery finished, storage usable, background workers running.
+
+    `answer_model` and `notion` are reported but do not affect readiness (search and reading work without them)."""
+    checks = {}
+    try:
+        with services.documents.repository.connect() as connection:
+            connection.execute("SELECT 1").fetchone()
+        checks["database"] = True
+    except Exception:
+        checks["database"] = False
+    upload_dir = Path(services.documents.upload_dir)
+    try:
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        probe = upload_dir / ".ready"
+        probe.write_bytes(b"")
+        probe.unlink()
+        checks["storage"] = True
+    except OSError:
+        checks["storage"] = False
+    checks["processing_worker"] = _worker_alive(services.documents.tasks)
+    checks["cleanup_worker"] = _worker_alive(services.resources)
+    ready = all(checks.values())
+    if not ready:
+        response.status_code = 503
+    integrations = {s.name: s.state for s in services.integrations.statuses()} if services.integrations else {}
+    return {"status": "ready" if ready else "not_ready", "checks": checks,
+            "answer_model": getattr(services.qa.answerer, "model_label", lambda: None)() is not None,
+            "integrations": integrations}
 
 @app.post("/api/v1/documents/upload", response_model=DocumentUploadResponse)
 def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...),

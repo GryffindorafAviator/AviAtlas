@@ -1,14 +1,13 @@
 """Inspect, edit, and exclude chunks (FR-LIB-11) through stored corrections.
 
-Edits take effect at once: the chunk is updated in the record and both indexes
-are rewritten, re-embedding only the edited chunk.
+Edits take effect at once: the chunk, both indexes and the corrections are published
+through the document's publication journal, re-embedding only the edited chunk.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from aviatlas.chunking.anchors import normalize, occurrences, text_anchor
-from aviatlas.retrieval.guard import index_guard
 from aviatlas.services.errors import (
     ChunkNotFound, CorrectionNotFound, DocumentBusy, DocumentNotReady, DocumentProcessingFailed, InvalidInput,
 )
@@ -48,8 +47,7 @@ class CorrectionService:
             chunk = self._chunk(record, chunk_id)
             new_text = chunk.edited_text if text is UNSET else self._text(text, chunk.content)
             new_excluded = chunk.excluded if excluded is UNSET else bool(excluded)
-            self._apply(record, chunk, new_text, new_excluded)
-            return chunk
+            return self._apply(record, chunk_id, new_text, new_excluded, chunk.correction_id)
 
     def attach(self, document_id: UUID, correction_id: UUID, chunk_id: UUID):
         """Apply an orphaned correction to a chunk the user picked."""
@@ -60,19 +58,8 @@ class CorrectionService:
             chunk = self._chunk(record, chunk_id)
             if chunk.correction_id is not None:
                 raise InvalidInput("This chunk already has a correction. Reset it first.")
-            anchor, occurrence = self._anchor(record, chunk)
-            self.repository.reanchor(correction_id, anchor, occurrence, chunk.content,
-                                     self._block_anchors(record, chunk), chunk.id, "applied")
-            chunk.correction_id = correction_id
-            try:
-                self._apply(record, chunk, self._text(correction.text, chunk.content) if correction.text else None,
-                            correction.excluded)
-            except Exception:
-                self.repository.reanchor(correction_id, correction.anchor, correction.occurrence,
-                                         correction.original_text, correction.block_anchors, None, "orphaned")
-                chunk.correction_id = None
-                raise
-            return chunk
+            text = self._text(correction.text, chunk.content) if correction.text else None
+            return self._apply(record, chunk_id, text, correction.excluded, correction_id)
 
     def dismiss(self, document_id: UUID, correction_id: UUID) -> None:
         correction = self._correction(document_id, correction_id)
@@ -133,38 +120,34 @@ class CorrectionService:
         blocks = {b.id: b for b in record.blocks}
         return [text_anchor(blocks[b].content) for b in chunk.block_ids if b in blocks]
 
-    def _apply(self, record, chunk, new_text: str | None, new_excluded: bool) -> None:
-        """Store the correction, update the chunk, and rewrite the indexes; undo everything on failure."""
-        before = (chunk.edited_text, chunk.excluded, chunk.correction_id)
-        stored = self.repository.get(chunk.correction_id) if chunk.correction_id else None
+    def _apply(self, record, chunk_id: UUID, new_text: str | None, new_excluded: bool,
+               correction_id: UUID | None):
+        """Publish the chunk, both indexes and the document's corrections together (see `publish_edit`)."""
+        candidate = record.model_copy(deep=True)
+        chunk = self._chunk(candidate, chunk_id)
+        corrections = {c.correction_id: c for c in self.repository.for_document(record.id)}
         if new_text is None and not new_excluded:
-            if chunk.correction_id:
-                self.repository.delete(chunk.correction_id)
+            corrections.pop(correction_id, None)
             chunk.correction_id = None
         else:
-            anchor, occurrence = self._anchor(record, chunk)
-            pages = [p.page_number for b in record.blocks if b.id in chunk.block_ids for p in b.provenance]
-            saved = self.repository.upsert(Correction(
-                chunk.correction_id or uuid4(), record.id, anchor, occurrence, chunk.content, new_text, new_excluded,
-                self._block_anchors(record, chunk), "applied", chunk.id,
-                {"section_title": chunk.section_title, "page_range": [min(pages), max(pages)] if pages else None}))
-            chunk.correction_id = saved.correction_id
+            anchor, occurrence = self._anchor(candidate, chunk)
+            previous = corrections.get(correction_id)
+            if previous is None:
+                pages = [p.page_number for b in candidate.blocks if b.id in chunk.block_ids for p in b.provenance]
+                context = {"section_title": chunk.section_title,
+                           "page_range": [min(pages), max(pages)] if pages else None}
+            correction = Correction(
+                correction_id or uuid4(), record.id, anchor, occurrence, chunk.content, new_text, new_excluded,
+                self._block_anchors(candidate, chunk), "applied", chunk.id,
+                previous.context if previous else context, previous.created_at if previous else None)
+            corrections[correction.correction_id] = correction
+            chunk.correction_id = correction.correction_id
         changed = {chunk.id} if new_text != chunk.edited_text else set()
         chunk.edited_text, chunk.excluded = new_text, new_excluded
         try:
-            with index_guard.write():
-                self.documents.reindex(record, changed)
-                self.documents.repository.save(record)
+            self.documents.publish_edit(record, candidate, changed, list(corrections.values()))
+        except DocumentProcessingFailed:
+            raise
         except Exception as exc:
-            created = chunk.correction_id if stored is None else None
-            chunk.edited_text, chunk.excluded, chunk.correction_id = before
-            if stored is not None:
-                self.repository.upsert(stored)
-            elif created is not None:
-                self.repository.delete(created)
-            try:
-                with index_guard.write():
-                    self.documents.reindex(record, {chunk.id})
-            except Exception:
-                pass  # the digest check reports a mismatch until the document is reprocessed
             raise DocumentProcessingFailed("Could not update the index. The chunk was not changed.") from exc
+        return chunk

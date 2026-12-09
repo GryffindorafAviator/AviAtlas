@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type React from 'react';
 
 export type Theme = 'light' | 'dark' | 'system';
-/** Must match the inline script in index.html, which applies the theme before first paint. */
+/** Must match public/theme-init.js, which applies the theme before first paint. */
 export const THEME_STORAGE_KEY = 'aviatlas-theme';
 
 const query = '(prefers-color-scheme: dark)';
