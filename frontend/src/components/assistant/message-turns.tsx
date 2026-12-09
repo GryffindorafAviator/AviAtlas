@@ -1,5 +1,8 @@
-import { BookOpen, ChevronRight, CircleAlert, Sparkles, TriangleAlert } from 'lucide-react';
-import { splitSegments, sourcePage, type Message, type Segment, type Source } from '@/api';
+import { useState } from 'react';
+import { BookmarkCheck, BookmarkPlus, BookOpen, ChevronRight, CircleAlert, Sparkles, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
+import { createNote, splitSegments, sourcePage, type Message, type Segment, type Source } from '@/api';
 import { ScoreBadges } from '@/ScoreBadges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -61,6 +64,24 @@ function SourceItem({ source, index, fallbackName, actions }: { source: Source; 
   );
 }
 
+/** Keep a copy of the answer, its sources and its latest citation check in the Notebook. */
+function SaveAnswer({ conversationId, messageId }: { conversationId: string; messageId: string }) {
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  async function save() {
+    setState('saving');
+    try { await createNote({ kind: 'answer', conversation_id: conversationId, message_id: messageId }); setState('saved'); }
+    catch (e) { toast.error((e as Error).message); setState('idle'); }
+  }
+  if (state === 'saved') return (
+    <Button asChild variant="ghost" size="xs" className="-ml-2 self-start"><Link to="/notebook?kind=answer"><BookmarkCheck data-icon="inline-start" />Saved · Open Notebook</Link></Button>
+  );
+  return (
+    <Button variant="ghost" size="xs" className="-ml-2 self-start" disabled={state === 'saving'} onClick={() => void save()}>
+      {state === 'saving' ? <Spinner data-icon="inline-start" /> : <BookmarkPlus data-icon="inline-start" />}Save to Notebook
+    </Button>
+  );
+}
+
 const segmentLabel: Record<string, string> = { model: 'From the model · not from your documents, verify independently', unlabeled: 'Source not labelled' };
 
 /** One answer: labelled segments, citations, notices, sources, automatic checks, and the citation check. */
@@ -108,6 +129,9 @@ export function AnswerTurn({ message: m, question, fallbackName, conversationId,
           <p className="text-xs font-medium text-muted-foreground">Sources · {sources.length}</p>
           {sources.map((s, i) => <SourceItem key={`${s.chunk_id}-${i}`} source={s} index={i} fallbackName={fallbackName} actions={actions} />)}
         </section>
+      )}
+      {conversationId && ['complete', 'stopped'].includes(m.status) && !!m.content && (
+        <SaveAnswer conversationId={conversationId} messageId={m.message_id} />
       )}
       {conversationId && ['complete', 'stopped'].includes(m.status) && !!m.content && !!sources.length && (
         <VerificationPanel key={m.message_id} conversationId={conversationId} message={m} onOpenSource={actions.onOpenSource} canOpen={actions.canOpen} />

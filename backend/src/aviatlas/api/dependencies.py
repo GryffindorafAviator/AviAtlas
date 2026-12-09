@@ -29,6 +29,13 @@ from aviatlas.storage.collection_repository import SQLiteCollectionRepository
 from aviatlas.storage.sqlite_repository import SQLiteDocumentRepository
 from aviatlas.storage.chroma_vector_index import ChromaVectorIndex
 from aviatlas.storage.keyword_index import SQLiteKeywordIndex
+from aviatlas.storage.note_repository import SQLiteNoteRepository
+from aviatlas.storage.integration_repository import SQLiteIntegrationRepository
+from aviatlas.services.notes import NoteService
+from aviatlas.services.exports import ExportService
+from aviatlas.integrations.config import load_servers
+from aviatlas.integrations.notion import Notion
+from aviatlas.integrations.tools import ToolRunner
 
 def _docling():
     from aviatlas.parsing.docling_parser import DoclingParser
@@ -68,6 +75,9 @@ class Services:
     verification: VerificationService | None = None
     tasks: TaskService | None = None
     resources: ResourceService | None = None
+    notes: NoteService | None = None
+    integrations: ToolRunner | None = None
+    exports: ExportService | None = None
 
 _initialization_lock = Lock()
 
@@ -104,6 +114,10 @@ def _build_services() -> Services:
 
     services.tasks = TaskService(documents, SQLiteTaskRepository(repository))
     services.resources = ResourceService(documents, collections=collections)
+    services.notes = NoteService(SQLiteNoteRepository(repository), repository, conversations, services.verification)
+    integration_records = SQLiteIntegrationRepository(repository)
+    services.integrations = ToolRunner(load_servers(), integration_records)
+    services.exports = ExportService(services.notes, Notion(services.integrations), integration_records)
     services.documents.recover_interrupted()
     services.documents.repair_records()
     services.documents.resume_deletions()

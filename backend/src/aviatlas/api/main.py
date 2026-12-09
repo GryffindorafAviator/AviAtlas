@@ -36,6 +36,8 @@ from aviatlas.services.errors import (
     ResourceExpired, AcquisitionBusy, AcquisitionFailed, AcquisitionTimeout, ResourceTooLarge,
     TaskNotFound, DocumentBusy, ServiceError, InvalidInput, DocumentNotFound, DocumentNotReady,
     DocumentProcessingFailed, RetrievalUnavailable, GenerationUnavailable, GenerationFailed,
+    NoteNotFound, IntegrationNotFound, IntegrationUnavailable, IntegrationFailed, IntegrationTimeout,
+    ToolNotAllowed, ConfirmationRequired, ExportChanged,
 )
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
@@ -58,6 +60,8 @@ async def lifespan(application: FastAPI):
             await run_in_threadpool(resources.stop)
         if tasks is not None:
             await run_in_threadpool(tasks.stop)
+        if getattr(services, "integrations", None) is not None:
+            await run_in_threadpool(services.integrations.close)
 
 
 app = FastAPI(
@@ -74,6 +78,8 @@ _ERROR_STATUS = {
     ChunkNotFound: 404, CorrectionNotFound: 404, CollectionNotFound: 404, ConversationNotFound: 404, ConversationBusy: 409, DocumentBusy: 409, DuplicateDocument: 409, InvalidInput: 400, DocumentNotFound: 404, DocumentNotReady: 400,
     DocumentProcessingFailed: 500, RetrievalUnavailable: 503,
     GenerationUnavailable: 503, GenerationFailed: 502,
+    NoteNotFound: 404, IntegrationNotFound: 404, IntegrationUnavailable: 503, IntegrationFailed: 502,
+    IntegrationTimeout: 504, ToolNotAllowed: 403, ConfirmationRequired: 409, ExportChanged: 409,
 }
 
 @app.exception_handler(ServiceError)
@@ -560,3 +566,113 @@ def save_temporary_resource(document_id: UUID, request: ResourceSaveRequest,
         raise HTTPException(status_code=503, detail="Resource imports are unavailable.")
     services.resources.save(document_id, request.collection_id)
     return document_detail(document_id, services)
+
+
+# -- Notebook: notes, highlights, bookmarks, saved answers ----------------------------------------
+
+from aviatlas.api.models import (  # noqa: E402
+    ExportDestinations, ExportList, ExportOutput, ExportPreviewRequest, ExportPreviewResponse, ExportRequest,
+    ExportResult, IntegrationEventList, IntegrationStatus, IntegrationTool, NoteCreate, NoteListResponse,
+    NoteOutput, NoteUpdate,
+)
+from aviatlas.services import notes as notes_module  # noqa: E402
+
+
+def note_service(services: Services):
+    if services.notes is None:
+        raise HTTPException(status_code=503, detail="Notebook is unavailable.")
+    return services.notes
+
+def note_output(view) -> NoteOutput:
+    note = view.note
+    return NoteOutput(**note.model_dump(exclude={"block_ids", "generation_id"}),
+                      source_status=view.source_status, block_ids=view.block_ids,
+                      provenance=[p.model_dump(mode="json") for p in view.provenance],
+                      page_range=view.page_range, section_title=view.section_title)
+
+@app.get("/api/v1/notes", response_model=NoteListResponse)
+def list_notes(kind: Literal["highlight", "note", "bookmark", "answer"] | None = None,
+               document_id: UUID | None = None, limit: int = Query(default=50, ge=1, le=200),
+               offset: int = Query(default=0, ge=0), services: Services = Depends(get_services)):
+    views, total = note_service(services).list(kind=kind, document_id=document_id, limit=limit, offset=offset)
+    return NoteListResponse(items=[note_output(v) for v in views], total=total, limit=limit, offset=offset)
+
+@app.post("/api/v1/notes", response_model=NoteOutput, status_code=201)
+def create_note(request: NoteCreate, services: Services = Depends(get_services)):
+    return note_output(note_service(services).create(**request.model_dump()))
+
+@app.get("/api/v1/notes/{note_id}", response_model=NoteOutput)
+def get_note(note_id: UUID, services: Services = Depends(get_services)):
+    return note_output(note_service(services).get(note_id))
+
+@app.patch("/api/v1/notes/{note_id}", response_model=NoteOutput)
+def update_note(note_id: UUID, request: NoteUpdate, services: Services = Depends(get_services)):
+    changes = {k: getattr(request, k) for k in request.model_fields_set}
+    return note_output(note_service(services).update(
+        note_id, comment=changes.get("comment", notes_module.UNSET), tags=changes.get("tags", notes_module.UNSET)))
+
+@app.delete("/api/v1/notes/{note_id}", status_code=204)
+def delete_note(note_id: UUID, services: Services = Depends(get_services)):
+    note_service(services).delete(note_id)
+    return Response(status_code=204)
+
+
+# -- Integrations (MCP) and export ------------------------------------------------------------------
+
+def integration_runner(services: Services):
+    if services.integrations is None or services.exports is None:
+        raise HTTPException(status_code=503, detail="Integrations are unavailable.")
+    return services.integrations
+
+def integration_status(status, account: str | None = None) -> IntegrationStatus:
+    return IntegrationStatus(**asdict(status), account=account)
+
+@app.get("/api/v1/integrations", response_model=list[IntegrationStatus])
+def list_integrations(services: Services = Depends(get_services)):
+    return [integration_status(s) for s in integration_runner(services).statuses()]
+
+@app.post("/api/v1/integrations/{name}/check", response_model=IntegrationStatus)
+def check_integration(name: str, services: Services = Depends(get_services)):
+    """Start the server if needed, list its tools and, for Notion, confirm the token works."""
+    runner = integration_runner(services)
+    runner.check(name)
+    account = services.exports.notion.whoami() if name == "notion" else None
+    return integration_status(runner.status(name), account)
+
+@app.get("/api/v1/integrations/{name}/tools", response_model=list[IntegrationTool])
+def integration_tools(name: str, services: Services = Depends(get_services)):
+    return integration_runner(services).tools(name)
+
+@app.get("/api/v1/integrations/audit/events", response_model=IntegrationEventList)
+def integration_events(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                       services: Services = Depends(get_services)):
+    integration_runner(services)
+    items, total = services.exports.repository.events(limit, offset)
+    return {"items": items, "total": total}
+
+@app.get("/api/v1/exports/notion/destinations", response_model=ExportDestinations)
+def export_destinations(query: str = Query(default="", max_length=200), services: Services = Depends(get_services)):
+    """Notion pages shared with the integration, most recently edited first."""
+    integration_runner(services)
+    return {"items": services.exports.notion.search_pages(query)}
+
+@app.post("/api/v1/exports/notion/preview", response_model=ExportPreviewResponse)
+def preview_export(request: ExportPreviewRequest, services: Services = Depends(get_services)):
+    integration_runner(services)
+    preview = services.exports.preview(request.note_ids, request.title, request.destination_id)
+    return ExportPreviewResponse(**{**preview.__dict__, "duplicate": asdict(preview.duplicate) if preview.duplicate else None})
+
+@app.post("/api/v1/exports/notion", response_model=ExportResult)
+def run_export(request: ExportRequest, services: Services = Depends(get_services)):
+    """Write the previewed content to a Notion page (the confirmation is the preview's content_hash)."""
+    integration_runner(services)
+    record, written = services.exports.export(request.note_ids, request.destination_id, request.content_hash,
+                                              title=request.title, allow_duplicate=request.allow_duplicate)
+    return ExportResult(export=ExportOutput(**asdict(record)), written=written)
+
+@app.get("/api/v1/exports", response_model=ExportList)
+def list_exports(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                 services: Services = Depends(get_services)):
+    integration_runner(services)
+    items, total = services.exports.history(limit, offset)
+    return {"items": [asdict(r) for r in items], "total": total}

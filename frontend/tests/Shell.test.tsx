@@ -32,10 +32,11 @@ it('marks the active page in the sidebar', async () => {
 
 it('shows future sections as unavailable instead of linking to them', async () => {
   renderApp();
-  const notebook = await screen.findByRole('button', { name: 'Notebook' });
-  expect(notebook.getAttribute('aria-disabled')).toBe('true');
-  expect(screen.queryByRole('link', { name: 'Notebook' })).toBeNull();
-  expect(within(notebook.closest('li')!).getByText('Soon')).toBeTruthy();
+  const connections = await screen.findByRole('button', { name: 'Connections' });
+  expect(connections.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.queryByRole('link', { name: 'Connections' })).toBeNull();
+  expect(within(connections.closest('li')!).getByText('Soon')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Notebook' }).getAttribute('href')).toBe('/notebook');
 });
 
 it('switches theme from the header and remembers it', async () => {

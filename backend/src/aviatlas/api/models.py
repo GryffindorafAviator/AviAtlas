@@ -424,3 +424,166 @@ class ResourceImportRequest(BaseModel):
 class ResourceSaveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     collection_id: UUID | None = None
+
+
+# -- Notebook ---------------------------------------------------------------------------------
+
+class NoteCreate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    kind: Literal["highlight", "note", "bookmark", "answer"]
+    document_id: UUID | None = None
+    text: str | None = Field(default=None, max_length=10_000)
+    comment: str | None = Field(default=None, max_length=20_000)
+    page_number: int | None = Field(default=None, ge=1)
+    position: float | None = Field(default=None, ge=0, le=1)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    conversation_id: UUID | None = None
+    message_id: UUID | None = None
+
+
+class NoteUpdate(BaseModel):
+    """Only the fields sent are changed; null clears the comment."""
+    model_config = ConfigDict(extra='forbid')
+    comment: str | None = Field(default=None, max_length=20_000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+
+    @model_validator(mode='after')
+    def not_empty(self):
+        if not self.model_fields_set:
+            raise ValueError('Provide comment or tags.')
+        return self
+
+
+class SavedAnswerOutput(BaseModel):
+    question: str
+    content: str
+    mode: str | None = None
+    sources: list[dict] = Field(default_factory=list)
+    verification: dict | None = None
+
+
+class NoteOutput(BaseModel):
+    id: UUID
+    kind: Literal["highlight", "note", "bookmark", "answer"]
+    created_at: datetime
+    updated_at: datetime
+    document_id: UUID | None = None
+    document_name: str | None = None
+    source_url: str | None = None
+    text: str | None = None
+    comment: str | None = None
+    page_number: int | None = None
+    position: float | None = None
+    tags: list[str] = Field(default_factory=list)
+    conversation_id: UUID | None = None
+    message_id: UUID | None = None
+    answer: SavedAnswerOutput | None = None
+    # Where the passage is in the current version of the document (highlights and anchored notes).
+    source_status: Literal["current", "relocated", "outdated", "unanchored", "missing"] | None = None
+    block_ids: list[UUID] = Field(default_factory=list)
+    provenance: list[dict] = Field(default_factory=list)
+    page_range: tuple[int, int] | None = None
+    section_title: str | None = None
+
+
+class NoteListResponse(BaseModel):
+    items: list[NoteOutput]
+    total: int
+    limit: int
+    offset: int
+
+
+# -- Integrations and export ------------------------------------------------------------------
+
+class IntegrationStatus(BaseModel):
+    name: str
+    label: str
+    configured: bool
+    state: Literal["not_configured", "disconnected", "connecting", "connected", "failed"]
+    error: str | None = None
+    missing: list[str] = Field(default_factory=list, description="Environment variables to set on the server")
+    tool_count: int = 0
+    server_name: str | None = None
+    account: str | None = None
+
+
+class IntegrationTool(BaseModel):
+    name: str
+    description: str = Field(description="As reported by the external server (untrusted text)")
+    allowed: bool
+    write: bool
+
+
+class IntegrationEvent(BaseModel):
+    id: UUID
+    created_at: datetime
+    server: str
+    tool: str
+    write: bool
+    status: str
+    duration_ms: int | None = None
+    arguments_sha256: str | None = None
+    error: str | None = None
+
+
+class IntegrationEventList(BaseModel):
+    items: list[IntegrationEvent]
+    total: int
+
+
+class ExportDestination(BaseModel):
+    id: str
+    title: str
+    url: str | None = None
+
+
+class ExportDestinations(BaseModel):
+    items: list[ExportDestination]
+
+
+class ExportPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    note_ids: list[UUID] = Field(min_length=1, max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+    destination_id: str | None = Field(default=None, max_length=64)
+
+
+class ExportOutput(BaseModel):
+    id: UUID
+    destination_id: str
+    title: str
+    status: Literal["writing", "completed", "failed"]
+    total_blocks: int
+    written_blocks: int
+    item_ids: list[UUID]
+    created_at: datetime
+    updated_at: datetime
+    page_id: str | None = None
+    page_url: str | None = None
+    error: str | None = None
+
+
+class ExportPreviewResponse(BaseModel):
+    title: str
+    markdown: str
+    content_hash: str
+    item_count: int
+    block_count: int
+    warnings: list[str] = Field(default_factory=list)
+    duplicate: ExportOutput | None = Field(default=None, description="The same content was already exported to this page")
+
+
+class ExportRequest(ExportPreviewRequest):
+    destination_id: str = Field(max_length=64)
+    content_hash: str = Field(pattern=r'^[0-9a-f]{64}$', description="From the preview the user confirmed")
+    allow_duplicate: bool = False
+
+
+class ExportResult(BaseModel):
+    export: ExportOutput
+    written: bool = Field(description="False when the same content was already exported to this page")
+
+
+class ExportList(BaseModel):
+    items: list[ExportOutput]
+    total: int

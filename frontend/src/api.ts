@@ -133,3 +133,51 @@ export function hintText(hint: string) {
   if (kind === 'calculation_error') return `The arithmetic does not compute: ${detail}`;
   return hint;
 }
+
+// -- Notebook -------------------------------------------------------------------------------------
+
+export type NoteKind = 'highlight' | 'note' | 'bookmark' | 'answer';
+/** Where a saved passage is now: `unanchored` = not found in the extracted text, only the page is known. */
+export type NoteSourceStatus = 'current' | 'relocated' | 'outdated' | 'unanchored' | 'missing';
+export type SavedAnswer = { question: string; content: string; mode?: AnswerMode | null; sources: Source[]; verification?: VerificationReport | null };
+export type Note = {
+  id: string; kind: NoteKind; created_at: string; updated_at: string;
+  document_id: string | null; document_name: string | null; source_url: string | null;
+  text: string | null; comment: string | null; page_number: number | null; position: number | null; tags: string[];
+  conversation_id: string | null; message_id: string | null; answer: SavedAnswer | null;
+  source_status: NoteSourceStatus | null; block_ids: string[]; provenance: Source['provenance'];
+  page_range: [number, number] | null; section_title: string | null;
+};
+export type NoteInput = { kind: NoteKind; document_id?: string; text?: string; comment?: string; page_number?: number; position?: number; tags?: string[]; conversation_id?: string; message_id?: string };
+export type NoteList = { items: Note[]; total: number; limit: number; offset: number };
+
+export const createNote = (body: NoteInput) => postJson<Note>('/notes', body);
+export const updateNote = (id: string, body: { comment?: string | null; tags?: string[] }) =>
+  request<Note>(`/notes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+export const deleteNote = (id: string) => request<void>(`/notes/${id}`, { method: 'DELETE' });
+export function listNotes(params: { kind?: NoteKind; document_id?: string; limit?: number; offset?: number } = {}) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+  return request<NoteList>(`/notes?${query}`);
+}
+/** A note as a Source, so the Reader can outline it like a citation. */
+export const noteSource = (n: Note): Source => ({
+  chunk_id: n.id, content: n.text ?? '', page_range: n.page_range ?? (n.page_number ? [n.page_number, n.page_number] : null),
+  provenance: n.provenance, document_id: n.document_id, document_name: n.document_name, block_ids: n.block_ids,
+});
+
+// -- Integrations and export ------------------------------------------------------------------------
+
+export type IntegrationState = 'not_configured' | 'disconnected' | 'connecting' | 'connected' | 'failed';
+export type IntegrationStatus = { name: string; label: string; configured: boolean; state: IntegrationState; error: string | null; missing: string[]; tool_count: number; account?: string | null };
+export type ExportDestination = { id: string; title: string; url: string | null };
+export type ExportRecord = { id: string; destination_id: string; title: string; status: 'writing' | 'completed' | 'failed'; total_blocks: number; written_blocks: number; item_ids: string[]; created_at: string; updated_at: string; page_id: string | null; page_url: string | null; error: string | null };
+export type ExportPreview = { title: string; markdown: string; content_hash: string; item_count: number; block_count: number; warnings: string[]; duplicate: ExportRecord | null };
+
+export const listIntegrations = () => request<IntegrationStatus[]>('/integrations');
+export const checkIntegration = (name: string) => postJson<IntegrationStatus>(`/integrations/${name}/check`, {});
+export const notionDestinations = (query: string) =>
+  request<{ items: ExportDestination[] }>(`/exports/notion/destinations?${new URLSearchParams({ query })}`);
+export const previewExport = (body: { note_ids: string[]; title?: string; destination_id?: string }) =>
+  postJson<ExportPreview>('/exports/notion/preview', body);
+export const runExport = (body: { note_ids: string[]; title?: string; destination_id: string; content_hash: string; allow_duplicate?: boolean }) =>
+  postJson<{ export: ExportRecord; written: boolean }>('/exports/notion', body);

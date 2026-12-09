@@ -40,8 +40,7 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Phase 2 is complete (below); notes/annotations, MCP/Notion export and production
-  deployment remain outstanding.
+- Phases 2–5 are complete (below); production deployment (Phase 6) remains outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -306,3 +305,20 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **351 pass
   cross-check passages and citation states.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **357 passed**; frontend 63 passed.
+
+
+## Phase 5: notebook and Notion export over MCP
+
+- Highlights, notes, bookmarks and saved answers, anchored to blocks and followed across
+  reprocessing. See [Notebook](notebook.md).
+- MCP client (stdio, official SDK), controlled tool runner (allow-list, write confirmation, schema
+  validation, timeouts, audit log), Notion through its official server. See
+  [Integrations](integrations.md) and [ADR 0004](../adr/0004-mcp-stdio-servers-from-configuration.md).
+- Notion export: destination search, exact preview, confirmation by content hash, no duplicate
+  writes, resume after a partial failure.
+- UI: Notebook page (filters, select, export dialog); Reader → Highlight / Add note / Notes tab with
+  bookmarks; Assistant → Save to Notebook.
+
+Tests use a local fake Notion MCP server; no write to a real Notion workspace has been made yet.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **370 passed**; frontend 67 passed.
