@@ -32,6 +32,8 @@ which tell the model to treat them as untrusted content.
 The Q&A log records the selection as `context`: `evidence_tokens`, `selected`, `dropped` (chunk id,
 rank, reason); `GET /api/v1/logs/{id}` returns it.
 
+Each evidence item carries `citation`, `document`, `pages`, `text`, and `section` / `url` when known.
+
 ## Segments
 
 `answering/segments.py` splits output on line-leading `[LIBRARY]` / `[MODEL]`:

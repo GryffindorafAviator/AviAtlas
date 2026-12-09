@@ -1,8 +1,8 @@
 # Verification — Implementation
 
-Implements System Design §11 for two methods from §11.3: citation existence and citation support checking. FR-VER-02, -04, -05, -09, -10. Status: M7. Not implemented: cross-validation (FR-VER-06), contradiction search across sources (FR-VER-07), computational checks (FR-VER-08), verification in notes (FR-VER-11).
+Implements System Design §11: citation existence, citation support, calculation (FR-VER-08), and a cross-check within the conversation's documents (FR-VER-06/07, limited: no independent sources). Not implemented: verification in notes (FR-VER-11), external sources.
 
-Modules: `verification/claims.py` (claims, local checks), `verification/support.py` (prompt, parsing, verdict rules), `services/verification.py`, `storage/verification_repository.py`.
+Modules: `verification/claims.py` (claims, local checks), `verification/compute.py` (arithmetic), `verification/support.py` (prompt, parsing, verdict rules), `services/verification.py`, `storage/verification_repository.py`.
 
 ## Claims
 
@@ -16,9 +16,20 @@ Stored with each answer as `checks` (conversation messages and `/api/v1/ask`):
 |---|---|
 | `uncited` | document-sourced sentence without a citation |
 | `unknown_citation:n` | cites a source number that was not returned |
-| `number_not_in_source:x` | a number (2+ digits, decimals, percentages) absent from the cited text |
+| `number_not_in_source:x` | a number (2+ digits, decimals, percentages) absent from the cited text; skipped for a result computed correctly from cited inputs |
+| `calculation_error:expr` | arithmetic in the sentence does not compute |
 
-Hints are not verdicts: a number may be computed or written differently.
+Hints are not verdicts: a number may be written differently.
+
+## Calculation
+
+`verification/compute.py` recognizes explicit equations (`12 + 30 = 42`, parentheses, `× ÷ −`), shares
+(`25% of 80 is 20`) and changes (`from 80 to 100, an increase of 25%`; year ranges are ignored). It
+evaluates only numbers, `+ − × ÷` and parentheses, and compares at the stated precision (half a unit
+of the last digit, at least 0.5% relative). Calculation outranks the model's judgement: a wrong result
+makes the claim `conflicting` (`calculation_error`); a right one on inputs found in the cited text
+makes an otherwise unsupported claim `computed` (`arithmetic_checked`). It shows the arithmetic is
+right, not that the inputs are true.
 
 ## Citation support check (on request)
 
@@ -28,7 +39,8 @@ Hints are not verdicts: a number may be computed or written differently.
 |---|---|---|
 | supported | `supported` | at least one quote found in a cited excerpt |
 | contradicted | `conflicting` | same |
-| partial, not_supported | `insufficient_evidence` | — |
+| not_supported | `unsupported` | the cited text does not establish it |
+| partial | `insufficient_evidence` | — |
 | supported / contradicted without a found quote | `insufficient_evidence` | note `quote_not_found` / `no_verified_quote` |
 | quote only from an uncited excerpt | `insufficient_evidence` | `suggested_citations` lists it |
 | claim not returned by the model | `unverified` | `not_judged` |
@@ -39,6 +51,17 @@ Uncited claims are judged against all excerpts; a supported one keeps note `unci
 The quote check keeps a model's judgement of a model's answer from counting as proof on its own: quotes are matched case- and whitespace-insensitively; `...` separates parts, each of which must occur. In a live run the judge quoted a sentence from a different chunk than the cited one; the claim was correctly reported `insufficient_evidence`.
 
 A failed call or unreadable output is an HTTP error (502/503) and stores nothing: a failure is never shown as a result (§11.5).
+
+## Cross-check (on by default; `?cross_check=false` skips it)
+
+Up to 5 claims that are `unsupported`, `insufficient_evidence`, or supported only without a citation
+are searched in the conversation's scope (3 passages each, excluding the claim's own citations; the
+answer's uncited sources count as other passages). One more model call judges them, numbered from
+101, with the same verbatim-quote rule. Findings are stored as `library_evidence` (`relation`
+supports/conflicts, quote, document, chunk, pages): support adds `supported_by_other_source`
+(the status stays: the citation was wrong); conflict sets `conflicting` (`conflicts_with_other_source`).
+The report sets `cross_checked` and replaces `no_cross_validation` with `conversation_documents_only`;
+if the scope cannot be searched (deleted collection, documents processing), `cross_check_unavailable`.
 
 Reports are stored per run in `verifications(id, message_id FK messages ON DELETE CASCADE, created_at, payload)`; the conversation returns the newest per message. Each report lists `limitations`: `model_judgement`, `cited_text_only`, `no_cross_validation`, and `no_sources` when applicable.
 

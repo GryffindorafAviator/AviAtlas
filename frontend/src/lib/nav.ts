@@ -9,11 +9,11 @@ export const primaryNav: NavItem[] = [
   { title: 'Library', to: '/library', icon: LibraryBig },
   { title: 'Discover', to: '/discover', icon: Telescope },
   { title: 'Assistant', to: '/assistant', icon: MessagesSquare },
+  { title: 'Notebook', to: '/notebook', icon: NotebookPen },
 ];
 
 /** Shown disabled until implemented (§4.1: "clearly marked as unavailable"). */
 export const futureNav: NavItem[] = [
-  { title: 'Notebook', to: '/notebook', icon: NotebookPen },
   { title: 'Connections', to: '/connections', icon: Waypoints },
   { title: 'Learning', to: '/learning', icon: GraduationCap },
 ];

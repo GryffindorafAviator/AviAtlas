@@ -20,6 +20,8 @@ dependencies = [
     "chromadb",
     "jieba>=0.42",
     "langgraph>=1.2,<2",
+    "mcp>=2.3,<3",
+    "jsonschema>=4",
 ]
 
 [project.optional-dependencies]

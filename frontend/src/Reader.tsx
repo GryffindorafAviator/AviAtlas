@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Focus, ListTree, MessagesSquare, Minimize2, NotebookPen, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
+import { BookOpen, Focus, Highlighter, ListTree, MessagesSquare, Minimize2, NotebookPen, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import { Assistant } from './Assistant';
 import { ChunkEditor } from './ChunkEditor';
-import { canAsk, formatNames, sourcePage, type Chunk, type Doc, type Selection, type Source } from './api';
+import { canAsk, createNote, formatNames, noteSource, sourcePage, type Chunk, type Doc, type Note, type Selection, type Source } from './api';
+import { toast } from 'sonner';
 import { ContentsPanel } from '@/components/reader/contents-panel';
 import { DocumentSearch } from '@/components/reader/document-search';
+import { NotesPanel } from '@/components/reader/notes-panel';
 import { PageThumbnails } from '@/components/reader/page-thumbnails';
 import { PdfView, type Highlight } from '@/components/reader/pdf-view';
 import { DownloadButton, PdfControls, ReaderToolbar, ToolButton, type Zoom } from '@/components/reader/reader-toolbar';
@@ -92,6 +94,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [cited, setCited] = useState<string[]>(initialBlock ? [initialBlock] : []);
   const [selection, setSelection] = useState<Selection | null>(initialSelection ?? null);
+  const [noteDraft, setNoteDraft] = useState<Selection | null>(null), [notesVersion, setNotesVersion] = useState(0);
   const [sideTab, setSideTab] = useState('ask'), [navTab, setNavTab] = useState('contents');
   const [leftOpen, setLeftOpen] = useState(true), [rightOpen, setRightOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false), [narrowPane, setNarrowPane] = useState<'document' | 'side'>('document');
@@ -134,6 +137,29 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
     setSideTab('ask');
     if (narrow) setNarrowPane('side'); else open(right);
   }
+  function showSide(tab: string) {
+    setSideTab(tab);
+    if (narrow) setNarrowPane('side'); else open(right);
+  }
+  async function highlightSelection() {
+    if (!selection) return;
+    try {
+      const note = await createNote({ kind: 'highlight', document_id: doc.document_id, text: selection.text, page_number: selection.page_number });
+      setNotesVersion(v => v + 1);
+      window.getSelection()?.removeAllRanges(); setSelection(null);
+      toast.success(note.source_status === 'unanchored' ? 'Highlight saved (linked to the page only)' : 'Highlight saved to Notebook');
+    } catch (e) { toast.error((e as Error).message); }
+  }
+  function noteOnSelection() {
+    if (!selection) return;
+    setNoteDraft(selection); setSelection(null);
+    showSide('notes');
+  }
+  function openNote(note: Note) {
+    const source = noteSource(note);
+    if (isPdf && !source.provenance.length && source.page_range) { if (narrow) setNarrowPane('document'); jump(source.page_range[0]); }
+    else openSource(source);
+  }
   function captureSelection() {
     const text = selectedText(stage);
     if (!text) return;
@@ -141,7 +167,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
     const anchor = window.getSelection()?.anchorNode, slot = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>('[data-page]');
     const onPage = Number(slot?.dataset.page) || page;
     setSelection({ text, document_id: doc.document_id, ...(isPdf ? { page_number: onPage } : {}) });
-    if (!narrow && rightOpen) setSideTab('ask');
+    if (!narrow && rightOpen && sideTab !== 'notes') setSideTab('ask');
   }
   /** Go to where a source or search hit came from and mark it there. */
   function openSource(source: Source, p = sourcePage(source)) {
@@ -193,10 +219,14 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
           onSelect={captureSelection} onTurn={d => jump(page + d)} onPage={jump} />
         : <TextView doc={doc} {...content} cited={cited} stageRef={stageRef} onSelect={captureSelection} />}
       <div className="flex min-h-9 shrink-0 items-center gap-2 border-t bg-card px-3 py-1 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">Select text{isPdf ? ' on the page' : ''} to ask about that passage.</span>
+        <span className="min-w-0 flex-1 truncate">Select text{isPdf ? ' on the page' : ''} to ask about it, highlight it, or add a note.</span>
         {isPdf && highlight?.page === page && !!highlight.boxes.length && (
           <Button variant="ghost" size="xs" onClick={() => setHighlight(null)}><X data-icon="inline-start" />Clear highlight</Button>
         )}
+        {selection && <>
+          <Button variant="ghost" size="xs" onClick={() => void highlightSelection()}><Highlighter data-icon="inline-start" />Highlight</Button>
+          <Button variant="ghost" size="xs" onClick={noteOnSelection}><NotebookPen data-icon="inline-start" />Add note</Button>
+        </>}
         {selection && !askVisible && (
           <Button variant="secondary" size="xs" onClick={showAsk}><MessagesSquare data-icon="inline-start" />Ask about selection</Button>
         )}
@@ -212,9 +242,7 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
           <TabsTrigger value="chunks" aria-label={reviews ? `Chunks · ${reviews} to review` : 'Chunks'}>
             Chunks{!!reviews && <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[11px] tabular-nums">{reviews}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="notes" disabled className="gap-1.5">
-            <NotebookPen />Notes<Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">Soon</Badge>
-          </TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="ask" forceMount className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ">
@@ -232,6 +260,10 @@ export function Reader({ doc, initialPage = 1, initialBlock, initialConversation
       </TabsContent>
       <TabsContent value="chunks" className="flex min-h-0 flex-1 flex-col">
         <ChunkEditor doc={doc} onLocate={locate} />
+      </TabsContent>
+      <TabsContent value="notes" className="flex min-h-0 flex-1 flex-col">
+        <NotesPanel documentId={doc.document_id} page={isPdf && pages ? page : null} draft={noteDraft} refresh={notesVersion}
+          onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
       </TabsContent>
     </Tabs>
   );

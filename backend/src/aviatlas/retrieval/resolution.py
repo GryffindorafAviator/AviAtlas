@@ -39,5 +39,5 @@ class ScopedRecords:
             source_url=self.records[hit.document_id].metadata.get('resolved_url') or self.records[hit.document_id].metadata.get('source_url'),
             source_anchors=list(dict.fromkeys(self.blocks[bid].source_anchor for bid in chunk.block_ids
                                              if bid in self.blocks and self.blocks[bid].source_anchor)),
-            block_ids=list(chunk.block_ids),
+            block_ids=list(chunk.block_ids), generation_id=self.records[hit.document_id].generation_id,
         )

@@ -40,8 +40,7 @@ current single-process service.
 - Phase 1 now has journaled reprocessing publication and generation identifiers;
   durable task scheduling is implemented below; chunk-edit publication recovery
   remains outstanding.
-- Phase 2 is complete (below); notes/annotations, MCP/Notion export and production
-  deployment remain outstanding.
+- Phases 2–5 are complete (below); production deployment (Phase 6) remains outstanding.
 - No external model quality measurements or integration claims were added.
 
 ## Phase 1 follow-up: reprocessing rollback
@@ -290,3 +289,36 @@ Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **344 pass
 Defaults: reranking off; hybrid RRF parameters unchanged.
 
 Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **351 passed**.
+
+
+## Phase 4: provenance, calculation, cross-check
+
+- Saved citations record the document generation and are relocated after reprocessing
+  (`source_status`). See [Conversations](conversations.md#saved-citations-after-reprocessing).
+- Arithmetic in answers is computed on every answer (`calculation_error`) and in verification
+  (`computed`, or `conflicting` when wrong). New `unsupported` status for claims the cited text does
+  not establish. See [Verification](verification.md#calculation).
+- Verification cross-checks weak claims against other passages in the conversation's documents
+  (support or conflict, verbatim quotes). See [Verification](verification.md#cross-check-on-by-default-cross_checkfalse-skips-it).
+- Provider rate limits (HTTP 429) are reported as such instead of as a configuration problem.
+- Answer evidence includes section titles and web addresses. The Assistant shows the new statuses,
+  cross-check passages and citation states.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **357 passed**; frontend 63 passed.
+
+
+## Phase 5: notebook and Notion export over MCP
+
+- Highlights, notes, bookmarks and saved answers, anchored to blocks and followed across
+  reprocessing. See [Notebook](notebook.md).
+- MCP client (stdio, official SDK), controlled tool runner (allow-list, write confirmation, schema
+  validation, timeouts, audit log), Notion through its official server. See
+  [Integrations](integrations.md) and [ADR 0004](../adr/0004-mcp-stdio-servers-from-configuration.md).
+- Notion export: destination search, exact preview, confirmation by content hash, no duplicate
+  writes, resume after a partial failure.
+- UI: Notebook page (filters, select, export dialog); Reader → Highlight / Add note / Notes tab with
+  bookmarks; Assistant → Save to Notebook.
+
+Tests use a local fake Notion MCP server; no write to a real Notion workspace has been made yet.
+
+Validation: `backend/.venv/bin/python -m pytest backend/tests -q` — **370 passed**; frontend 67 passed.

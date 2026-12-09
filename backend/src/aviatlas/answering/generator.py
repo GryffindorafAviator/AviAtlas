@@ -39,6 +39,13 @@ class AnswerConfigurationError(RuntimeError):
 class AnswerGenerationError(RuntimeError):
     pass
 
+RATE_LIMITED = "The model provider's rate limit was reached (for free models, often a daily limit). Try again later."
+
+
+def _failure(exc: Exception, default: str) -> str:
+    """A message that names the cause when the provider says what it is."""
+    return RATE_LIMITED if getattr(exc, "status_code", None) == 429 else default
+
 class AnswerGenerator:
     """Responses API client. `history` is a list of {"role": "user"|"assistant", "content": str}."""
 
@@ -62,11 +69,16 @@ class AnswerGenerator:
     @staticmethod
     def _request(question: str, sources: list[RetrievalResult], mode: AnswerMode,
                  selection: Selection | None, history: Sequence[dict] | None) -> tuple[str, str]:
-        evidence = [
-            {"citation": i, "document": source.document_name,
-             "pages": sorted({p.page_number for p in source.provenance}), "text": source.content}
-            for i, source in enumerate(sources, 1)
-        ]
+        evidence = []
+        for i, source in enumerate(sources, 1):
+            item = {"citation": i, "document": source.document_name,
+                    "pages": sorted({p.page_number for p in source.provenance}), "text": source.content}
+            # Section and web address help the model name where a fact is; omitted when unknown.
+            if source.section_title:
+                item["section"] = source.section_title
+            if source.source_url:
+                item["url"] = source.source_url
+            evidence.append(item)
         payload = {"question": question, "evidence": evidence}
         if selection is not None:
             payload["selected_passage"] = {"text": selection.text, "page": selection.page_number}
@@ -83,7 +95,7 @@ class AnswerGenerator:
             with OpenAI(api_key=key, base_url=base_url, timeout=60.0, max_retries=1) as client:
                 response = client.responses.create(model=model, store=False, instructions=instructions, input=input)
         except Exception as exc:
-            raise AnswerGenerationError(failure) from exc
+            raise AnswerGenerationError(_failure(exc, failure)) from exc
         return response.output_text.strip()
 
     def generate(self, question: str, sources: list[RetrievalResult], *,
@@ -107,7 +119,7 @@ class AnswerGenerator:
                 events = client.responses.create(model=model, store=False, instructions=instructions,
                                                  input=input, stream=True)
             except Exception as exc:
-                raise AnswerGenerationError("Answer generation failed. Check provider configuration and retry.") from exc
+                raise AnswerGenerationError(_failure(exc, "Answer generation failed. Check provider configuration and retry.")) from exc
             with events:
                 try:
                     for event in events:

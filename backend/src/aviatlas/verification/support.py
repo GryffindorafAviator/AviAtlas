@@ -2,8 +2,10 @@
 
 One model call judges every claim. A verdict counts only if the model quotes
 the excerpt verbatim and the quote is found in it; otherwise the claim is
-`insufficient_evidence`. Statuses follow PRD §7.2: supported, conflicting,
-insufficient_evidence, unverified.
+`insufficient_evidence`. Statuses: supported, unsupported (the cited text does not
+establish it), conflicting, insufficient_evidence (partial, or no verifiable quote),
+computed (arithmetic checked by calculation on cited inputs), unverified.
+Arithmetic stated in a claim is computed, not judged (`verification/compute.py`).
 """
 from __future__ import annotations
 import json
@@ -28,7 +30,7 @@ INSTRUCTIONS = (
     "non-adjacent parts. Include every claim exactly once."
 )
 STATUS_BY_VERDICT = {"supported": "supported", "contradicted": "conflicting",
-                     "partial": "insufficient_evidence", "not_supported": "insufficient_evidence"}
+                     "partial": "insufficient_evidence", "not_supported": "unsupported"}
 LIMITATIONS = [
     "model_judgement",      # the check is made by a language model and can be wrong
     "cited_text_only",      # it checks the cited excerpts, not whether the claim is true in general
@@ -85,13 +87,28 @@ def quoted(quote: str, excerpt: str) -> bool:
     return bool(parts) and all(len(p) <= MAX_QUOTE and p in text for p in parts)
 
 
+def apply_computations(claim: Claim, status: str, notes: list[str]) -> tuple[str, list[str]]:
+    """Calculation outranks judgement: wrong arithmetic conflicts with the claim itself; right
+    arithmetic on cited inputs checks a derived number the excerpts cannot state."""
+    computations = getattr(claim, "computations", None) or []
+    if not computations:
+        return status, notes
+    if any(not c.correct for c in computations):
+        return "conflicting", notes + ["calculation_error"]
+    notes = notes + ["arithmetic_checked"]
+    if all(c.operands_cited for c in computations) and status in ("unsupported", "insufficient_evidence", "unverified"):
+        return "computed", notes
+    return status, notes
+
+
 def judge(claims: list[Claim], excerpts: dict[int, dict], results: dict[int, dict]) -> list[ClaimResult]:
     out = []
     for claim in claims:
         missing = [n for n in claim.citations if n not in excerpts]
         result = results.get(claim.index)
         if result is None:
-            out.append(ClaimResult(claim, "unverified", notes=["not_judged"]))
+            status, notes = apply_computations(claim, "unverified", ["not_judged"])
+            out.append(ClaimResult(claim, status, notes=notes))
             continue
         verdict = result.get("verdict")
         allowed = set(claim.citations) - set(missing) if claim.citations else set(excerpts)
@@ -119,6 +136,7 @@ def judge(claims: list[Claim], excerpts: dict[int, dict], results: dict[int, dic
             notes.append("uncited")
         if missing:
             status, notes = ("unverified" if len(missing) == len(claim.citations) else status), notes + ["source_removed"]
+        status, notes = apply_computations(claim, status, notes)
         out.append(ClaimResult(claim, status, verdict if verdict in STATUS_BY_VERDICT else None,
                                str(result.get("reason") or "")[:500] or None, evidence, suggested, notes))
     return out

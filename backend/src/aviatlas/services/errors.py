@@ -73,3 +73,35 @@ class AcquisitionBusy(ServiceError):
 
 class ResourceExpired(ServiceError):
     pass
+
+
+class NoteNotFound(ServiceError):
+    pass
+
+
+class IntegrationNotFound(ServiceError):
+    pass
+
+
+class IntegrationUnavailable(ServiceError):
+    """The server is not configured, cannot start, or does not provide the tool."""
+
+
+class IntegrationFailed(ServiceError):
+    """The external service rejected or failed a call."""
+
+
+class IntegrationTimeout(ServiceError):
+    pass
+
+
+class ToolNotAllowed(ServiceError):
+    pass
+
+
+class ConfirmationRequired(ServiceError):
+    """A write to an external service needs explicit confirmation."""
+
+
+class ExportChanged(ServiceError):
+    """The content differs from the preview the user confirmed."""

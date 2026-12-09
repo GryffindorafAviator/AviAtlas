@@ -7,9 +7,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { plural } from '@/lib/format';
 import { cn } from 'cn';
 
-const statusNames: Record<VerificationStatus, string> = { supported: 'Supported', conflicting: 'Conflicts with source', insufficient_evidence: 'Insufficient evidence', unverified: 'Not verified' };
+const statusNames: Record<VerificationStatus, string> = {
+  supported: 'Supported', unsupported: 'Not supported by source', conflicting: 'Conflicts with source',
+  insufficient_evidence: 'Insufficient evidence', computed: 'Checked by calculation', unverified: 'Not verified',
+};
 const statusStyle: Record<VerificationStatus, string> = {
-  supported: 'border-success/40 text-success', conflicting: 'border-destructive/40 text-destructive',
+  supported: 'border-success/40 text-success', computed: 'border-success/40 text-success',
+  conflicting: 'border-destructive/40 text-destructive', unsupported: 'border-warning/50 text-warning',
   insufficient_evidence: 'border-warning/50 text-warning', unverified: 'border-border text-muted-foreground',
 };
 const noteText: Record<string, string> = {
@@ -18,6 +22,10 @@ const noteText: Record<string, string> = {
   uncited: 'The answer cites no source for this sentence.',
   source_removed: 'Some cited sources came from deleted documents.',
   not_judged: 'The model did not judge this sentence.',
+  calculation_error: 'The arithmetic in this sentence is wrong.',
+  arithmetic_checked: 'The arithmetic was checked by calculation; its inputs come from the cited text.',
+  supported_by_other_source: 'Another passage in these documents supports it; the citation should point there.',
+  conflicts_with_other_source: 'Another passage in these documents conflicts with it.',
 };
 
 function Verdict({ status, children }: { status: VerificationStatus; children: ReactNode }) {
@@ -93,6 +101,12 @@ export function VerificationPanel({ conversationId, message, onOpenSource, canOp
                   </Button>
                 </blockquote>
               ))}
+              {c.library_evidence?.map((e, i) => (
+                <blockquote key={`l${i}`} className={cn('flex flex-col items-start gap-0.5 border-l-2 pl-3 text-xs', e.relation === 'supports' ? 'border-success/60' : 'border-destructive/60')}>
+                  <span>{e.quote}</span>
+                  <span className="text-muted-foreground">{e.relation === 'supports' ? 'Supports' : 'Conflicts'} · {e.document_name || 'Document'}{e.page_range ? ` · p. ${e.page_range[0]}` : ''}</span>
+                </blockquote>
+              ))}
               {!!c.suggested_citations.length && <p className="text-xs text-muted-foreground">The cited source does not support this; related text is in {c.suggested_citations.map(n => `[${n}]`).join(' ')}.</p>}
               {c.notes.filter(n => noteText[n]).map(n => <p key={n} className="text-xs text-muted-foreground">{noteText[n]}</p>)}
               {c.hints.map(h => <p key={h} className="text-xs text-muted-foreground">{hintText(h)}</p>)}
@@ -100,7 +114,7 @@ export function VerificationPanel({ conversationId, message, onOpenSource, canOp
           ))}
         </ol>
         <p className="text-xs text-muted-foreground">
-          Checked by a model{report.model ? ` (${report.model})` : ''}. It judges only whether the cited text supports each sentence, not whether the claim is true, and does not consult independent sources.{report.unchecked_segments ? ' Content labelled as from the model is not checked.' : ''}
+          Checked by a model{report.model ? ` (${report.model})` : ''}. It judges whether the cited text supports each sentence, not whether the claim is true{report.cross_checked ? '; weak sentences were also searched in this conversation’s documents' : ''}. Independent sources are not consulted. Arithmetic is checked by calculation.{report.unchecked_segments ? ' Content labelled as from the model is not checked.' : ''}
         </p>
       </>}
     </section>
