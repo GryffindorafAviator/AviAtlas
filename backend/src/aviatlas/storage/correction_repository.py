@@ -32,6 +32,22 @@ class Correction:
     updated_at: datetime | None = None
 
 
+def to_json(c: Correction) -> dict:
+    return {"id": str(c.correction_id), "document_id": str(c.document_id), "anchor": c.anchor,
+            "occurrence": c.occurrence, "original_text": c.original_text, "text": c.text, "excluded": c.excluded,
+            "block_anchors": c.block_anchors, "status": c.status, "chunk_id": str(c.chunk_id) if c.chunk_id else None,
+            "context": c.context, "created_at": c.created_at.isoformat() if c.created_at else None,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else None}
+
+
+def from_json(d: dict) -> Correction:
+    when = lambda v: datetime.fromisoformat(v) if v else None
+    return Correction(UUID(d["id"]), UUID(d["document_id"]), d["anchor"], d["occurrence"], d["original_text"],
+                      d["text"], d["excluded"], d["block_anchors"], d["status"],
+                      UUID(d["chunk_id"]) if d["chunk_id"] else None, d["context"],
+                      when(d["created_at"]), when(d["updated_at"]))
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -98,14 +114,17 @@ class SQLiteCorrectionRepository:
                                      (str(correction.document_id), correction.anchor, correction.occurrence)).fetchone()
         return self.get(UUID(row[0]))
 
-    def reanchor(self, correction_id: UUID, anchor: str, occurrence: int, original_text: str,
-                 block_anchors: list[str], chunk_id: UUID | None, status: str) -> None:
+    def replace_for_document(self, document_id: UUID, corrections: list[Correction]) -> None:
+        """Make `corrections` the document's complete set in one transaction (idempotent journal replay)."""
+        now = _now()
         with self.documents.connect() as connection:
-            connection.execute(
-                'UPDATE chunk_corrections SET anchor=?, occurrence=?, original_text=?, block_anchors=?, '
-                'chunk_id=?, status=?, updated_at=? WHERE id=?',
-                (anchor, occurrence, original_text, json.dumps(block_anchors),
-                 str(chunk_id) if chunk_id else None, status, _now(), str(correction_id)))
+            connection.execute('DELETE FROM chunk_corrections WHERE document_id=?', (str(document_id),))
+            connection.executemany(f'INSERT INTO chunk_corrections ({self._COLUMNS}) '
+                                   'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+                (str(c.correction_id), str(document_id), c.anchor, c.occurrence, c.original_text, c.text,
+                 int(c.excluded), json.dumps(c.block_anchors), c.status, str(c.chunk_id) if c.chunk_id else None,
+                 json.dumps(c.context), c.created_at.isoformat() if c.created_at else now,
+                 c.updated_at.isoformat() if c.updated_at else now) for c in corrections])
 
     def set_attachments(self, attachments: dict[UUID, UUID | None]) -> None:
         """Record where each correction landed after reapplication (None: orphaned)."""

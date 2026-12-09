@@ -69,7 +69,8 @@ function CollectionNav({ collections, active, onCreated }: { collections: Collec
         {collections.map(c => (
           <li key={c.collection_id} className="min-w-0">
             <Link to={`/library?collection=${c.collection_id}`} aria-current={active === c.collection_id ? 'page' : undefined} className={cn(item, 'max-w-56 @4xl:max-w-none')}>
-              <span className="truncate">{c.name}</span><span className="text-xs text-muted-foreground tabular-nums">{c.document_count}</span>
+              <span className="truncate">{c.name}</span><span className="sr-only">, {plural(c.document_count, 'document')}</span>
+              <span aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">{c.document_count}</span>
             </Link>
           </li>
         ))}

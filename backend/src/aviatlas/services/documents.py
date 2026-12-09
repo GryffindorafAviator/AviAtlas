@@ -1,6 +1,7 @@
 """Document upload, parsing, chunking and indexing workflow."""
 import hashlib
 import logging
+import os
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,10 +14,12 @@ from aviatlas.chunking.coverage import incomplete_blocks
 from aviatlas.chunking.structured_chunker import LEGACY_CHUNKING
 from aviatlas.retrieval.guard import index_guard
 from aviatlas.parsing.formats import UnsupportedFormat, check_content, source_format
+from aviatlas.storage.correction_repository import from_json, to_json
 from aviatlas.storage.document_registry import DocumentRecord
 from aviatlas.retrieval.tokenizer import tokenize
 from aviatlas.services.errors import (
-    ResourceExpired, InvalidInput, DocumentNotFound, DocumentNotReady, DocumentProcessingFailed, DocumentBusy, DuplicateDocument,
+    ResourceExpired, ResourceTooLarge, InvalidInput, DocumentNotFound, DocumentNotReady, DocumentProcessingFailed,
+    DocumentBusy, DuplicateDocument,
 )
 from aviatlas.services.models import ParseResult
 from aviatlas.services.ports import DocumentRepository, Parser, Chunker, Embedder, KeywordIndex, VectorIndex
@@ -26,10 +29,28 @@ logger = logging.getLogger(__name__)
 _CHUNK = 1024 * 1024
 
 
-def _copy_and_hash(stream: BinaryIO, path: Path) -> str:
-    digest = hashlib.sha256()
+def max_upload_bytes() -> int:
+    """`AVIATLAS_MAX_UPLOAD_MB` (default 200)."""
+    try:
+        megabytes = int(os.getenv("AVIATLAS_MAX_UPLOAD_MB") or 200)
+    except ValueError as exc:
+        raise ValueError("AVIATLAS_MAX_UPLOAD_MB must be a whole number of megabytes.") from exc
+    if megabytes <= 0:
+        raise ValueError("AVIATLAS_MAX_UPLOAD_MB must be positive.")
+    return megabytes * 1024 * 1024
+
+
+class _TooLarge(Exception):
+    pass
+
+
+def _copy_and_hash(stream: BinaryIO, path: Path, limit: int) -> str:
+    digest, size = hashlib.sha256(), 0
     with path.open("wb") as buffer:
         while block := stream.read(_CHUNK):
+            size += len(block)
+            if size > limit:
+                raise _TooLarge()
             digest.update(block)
             buffer.write(block)
     return digest.hexdigest()
@@ -327,7 +348,11 @@ class DocumentService:
         file_path = storage_dir / f"{record.id}{Path(filename).suffix.lower()}"
         try:
             storage_dir.mkdir(parents=True, exist_ok=True)
-            sha256 = _copy_and_hash(stream, file_path)
+            sha256 = _copy_and_hash(stream, file_path, max_upload_bytes())
+        except _TooLarge:
+            file_path.unlink(missing_ok=True)
+            self.repository.delete(record.id)
+            raise ResourceTooLarge(f"The file is larger than {max_upload_bytes() // (1024 * 1024)} MB.")
         except Exception as exc:
             record.set_status("failed")
             self.repository.save(record)
@@ -491,7 +516,11 @@ class DocumentService:
         ids = [c.id for c in candidate.indexed_chunks]
         self.vectors.replace(candidate.id, ids, publication["vectors"], model_name=publication["model"])
         self._write_keywords(candidate.id, candidate.indexed_chunks)
-        if self.corrections is not None:
+        if self.corrections is None:
+            pass
+        elif "corrections" in publication:  # chunk edit: the document's complete set
+            self.corrections.replace_for_document(candidate.id, [from_json(c) for c in publication["corrections"]])
+        else:
             self.corrections.set_attachments({UUID(key): UUID(value) if value else None
                                              for key, value in publication["attachments"].items()})
         if candidate.is_expired(self.clock()):
@@ -542,12 +571,37 @@ class DocumentService:
             attachments[correction.correction_id] = chunk.id if chunk is not None else None
         return attachments
 
-    def reindex(self, record: DocumentRecord, changed: set[UUID]) -> None:
-        """Rewrite both indexes from the record's current chunks, re-embedding only `changed` chunks."""
-        included = record.indexed_chunks
-        reuse = self.vectors.vectors(record.id, [c.id for c in included if c.id not in changed])
-        missing = [c for c in included if c.id not in reuse]
-        fresh = dict(zip((c.id for c in missing), self.embedder.encode([c.resolved_text for c in missing]))) if missing else {}
-        vectors = [reuse[c.id] if c.id in reuse else fresh[c.id] for c in included]
-        self.vectors.replace(record.id, [c.id for c in included], vectors, model_name=self.embedder.model_name)
-        self._write_keywords(record.id, included)
+    def publish_edit(self, record: DocumentRecord, candidate: DocumentRecord, changed: set[UUID],
+                     corrections: list) -> None:
+        """Publish a chunk edit through the journal, re-embedding only `changed` chunks.
+
+        A handled failure journals and republishes `record` (the caller reports the chunk unchanged);
+        if that also fails, restart completes the rollback. A process exit after the target is
+        journaled completes the edit on restart. Caller holds the document lock."""
+        with index_guard.write():
+            old_ids = [c.id for c in record.indexed_chunks]
+            old = self.vectors.vectors(record.id, old_ids)
+            included = candidate.indexed_chunks
+            missing = [c for c in included if c.id in changed or c.id not in old]
+            fresh = dict(zip((c.id for c in missing), self.embedder.encode([c.resolved_text for c in missing]))) \
+                if missing else {}
+            payload = lambda rec, ids, vecs, rows: {
+                "record": rec.model_dump(mode="json"), "model": self.embedder.model_name,
+                "vectors": [[float(v) for v in vecs[i]] for i in ids],
+                "corrections": [to_json(c) for c in rows]}
+            target = payload(candidate, [c.id for c in included], {**old, **fresh}, corrections)
+            backup = payload(record, old_ids, old, self.corrections.for_document(record.id) if self.corrections else []) \
+                if len(old) == len(old_ids) else None
+            self.repository.stage_publication(record.id, target)
+            try:
+                self._publish(target)
+                self.repository.finish_publication(record.id)
+            except Exception:
+                if backup is not None:
+                    try:
+                        self.repository.stage_publication(record.id, backup)
+                        self._publish(backup)
+                        self.repository.finish_publication(record.id)
+                    except Exception:
+                        logger.exception("Could not roll back a chunk edit; the rollback completes on restart: %s", record.id)
+                raise

@@ -4,6 +4,9 @@ PDF → Docling blocks with page locations → multilingual semantic retrieval �
 
 ## Run
 
+With Docker: `docker compose up --build` from the repository root, then http://127.0.0.1:8080. See
+[Deployment](design/deployment.md).
+
 From `backend/` (Python 3.11+):
 
 ```sh

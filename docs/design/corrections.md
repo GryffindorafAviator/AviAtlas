@@ -39,6 +39,11 @@ Reprocessing a document that has a usable index (both indexes pass `ensure_ready
 | step 3 (index writes) | status `failed`, chunks and indexes removed (as before M6) |
 | process killed | startup restores `indexed` if the old indexes still match, else `failed`; vector collections no manifest points to are deleted (`collect_garbage`) |
 
+Chunk edits (edit, restore, exclude, attach) use the same publication journal: the target record,
+vectors and the document's complete set of corrections are journaled before any write. A handled
+failure journals and republishes the previous state (the API reports the chunk unchanged); a process
+exit completes whichever state was journaled on restart.
+
 A document never indexed before fails as before. `ChromaVectorIndex.replace` writes the new collection before dropping the old one, so a failed write leaves the old index serving.
 
 ### Index guard
